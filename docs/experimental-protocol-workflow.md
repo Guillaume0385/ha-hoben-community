@@ -122,7 +122,7 @@ La [décision de périmètre #74](https://github.com/Guillaume0385/ha-hoben-comm
 et l'[Issue #81](https://github.com/Guillaume0385/ha-hoben-community/issues/81#issuecomment-6176992612)
 autorisent la préparation d'une validation fonctionnelle expérimentale de 300 s
 avec le gestionnaire partagé. Après l'alignement documentaire 7/8-A, la tranche
-7/8-B fournit le [workflow dédié](../.github/workflows/hoben-session-300.yml),
+7/8-B fournit le [workflow dédié](../tests/fixtures/retired_workflows/hoben-session-300.yml),
 son [gate](../.github/scripts/session-300-gate.cjs), la
 [sonde](../scripts/run_session_300.py) et le
 [validateur d'export](../.github/scripts/session-300-report.cjs).
