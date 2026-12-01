@@ -138,7 +138,11 @@ jobs:
         } catch {
           // Missing/malformed event metadata never grants admission.
         }
-        const selected = scenario === 'all' ? choices.filter(x => x !== 'all') :
+        const allScenarios = {
+          protocol: ['tls-only', 'session-open', 'read-v4-state', 'session-300', 'session-reconnect'],
+          ha: ['open-errors', 'cleanup'],
+        };
+        const selected = scenario === 'all' ? (allScenarios[process.env.CAMPAIGN] || []) :
           choices.includes(scenario) ? [scenario] : [];
         const reason = 'admission_not_verified';
         const report = {

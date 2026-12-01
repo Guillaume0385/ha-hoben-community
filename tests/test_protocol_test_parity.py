@@ -14,7 +14,7 @@ from tests.test_session_suite import Harness
 
 def test_owner_decided_protocol_ceilings_preserve_ha_and_h1h2():
     assert SECONDS["protocol"]["session-reconnect"] == 600
-    assert SECONDS["protocol"]["all"] == 3000
+    assert SECONDS["protocol"]["all"] == 1200
     assert sum(v for k, v in SECONDS["protocol"].items() if k != "all") == 2850
     assert SECONDS["protocol"]["h1h2"] == 1800
     assert SECONDS["protocol"]["session-300"] == 360
@@ -26,7 +26,7 @@ def test_owner_decided_protocol_ceilings_preserve_ha_and_h1h2():
         600,
         60,
         120,
-        1800,
+        420,
     ]
     assert SECONDS["ha"]["dual-session-observation"] == 900
 
@@ -205,7 +205,7 @@ def test_old_receipt_without_inhibition_cannot_claim_current_scenario_success():
     assert not node_accepts(report)
 
 
-def test_global_all_executes_six_stages_within_3000_seconds():
+def test_global_all_executes_five_stages_within_1200_seconds():
     from scripts.run_campaign import run
     from tests.test_campaign_runtime import PROVENANCE, observed
 
@@ -232,11 +232,10 @@ def test_global_all_executes_six_stages_within_3000_seconds():
         "tls-only",
         "session-open",
         "read-v4-state",
-        "h1h2",
         "session-300",
         "session-reconnect",
     ]
-    assert report["elapsed_ms"] == 2850000
+    assert report["elapsed_ms"] == 1050000
     assert validate_report(report) and node_accepts(report)
 
 

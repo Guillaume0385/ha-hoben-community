@@ -16,12 +16,28 @@ sa correction est reportée conformément au périmètre de première livraison.
 Contrat courant : **HOBEN-126-EXPERIMENTAL-TEST-PARITY-027**, selon le
 [commentaire MANAGER canonique](https://github.com/Guillaume0385/ha-hoben-community/issues/126#issuecomment-6435985641)
 et la décision propriétaire du **29/10/2026** dans #126. L’arbitrage est clos :
-reconnexion expérimentale 600 s, parent all 3000 s ; les anciennes valeurs
+reconnexion expérimentale individuelle 600 s, ancien parent all 3000 s ; les anciennes valeurs
 480/2820 s sont historiques. Les plafonds nouveaux sont
 des décisions de conception testées offline, sans validation réelle revendiquée.
 Les plans 004/005 et contrats de preuve antérieurs restent des archives ; leurs
 catalogues fermés sont réutilisés, leurs admissions historiques ne sont pas
 raccordées à ces deux nouvelles voies.
+
+## Sélection courante #258-A1
+
+Les catalogues individuels historiques restent intacts. Les listes `all` sont
+explicites et séparées dans le contrat Python, le validateur Node indépendant
+et les seuls rapports de refus YAML. Les anciennes listes `all` ne sont pas
+acceptées comme rapports courants ; leurs preuves restent historiques.
+`all` protocole exclut la recherche H1/H2 scientifiquement non concluante.
+`all` HA conserve les deux observations à une acquisition (`open-errors`,
+`cleanup`) ; les autres imposent des lectures répétées sur un worker sans
+`push_updates=True`, contrairement au plugin distribué. Ils restent individuels.
+Ce sous-ensemble HA ne prouve pas DataUpdated, silence, disponibilité après perte,
+reconnexion du mode push ou bootstrap #220. Aucune implémentation individuelle
+ni politique d'arrêt n'est modifiée. Les marges parent historiques 150/270 s
+sont conservées, les plafonds absolus diminuent à 1200/420 s ; ce ne sont pas
+des mesures de durée réelle ni des gains CI démontrés.
 
 ## Admission et branches
 
@@ -55,7 +71,7 @@ cancel-in-progress=false, queue=max, identique au workflow historique inchangé.
 | h1h2 | 1800 s | Collecteur historique : 6 H1 + 6 H2, 90 s et 1 Mio RX par session. SUCCESS opérationnel exige 12/12 lectures, collecte complète sans erreur et cleanup ; aucune frontière universelle prouvée. |
 | session-300 | 360 s | Observation existante : 300 s utiles, trois ouvertures, six lectures maximum espacées d’au moins 60 s, 1 Mio RX total, Ping/Pong et réponse corrélée. |
 | session-reconnect | 600 s | Collecteur historique et NoPongAfter120 : inhibition des seuls Pong du client de test dès T0+120 s sur la première génération. Perte puis réouverture avant T0+240 s, lecture corrélée, Pong rétablis et 120 s stables sur la même génération ; trois ouvertures, dix lectures maximum à cadence >=60 s, 1 Mio RX total. |
-| all | 3000 s | Six scénarios dans l’ordre du formulaire, indépendants et séquentiels ; maxima individuels 2850 s, marge 150 s, orchestration et cleanup inclus. |
+| all | 1200 s | tls-only, session-open, read-v4-state, session-300, session-reconnect ; maxima 1050 s, marge 150 s. H1/H2 reste individuel. |
 
 TLS et ouverture réutilisent AsyncTlsTransport/V4Lifecycle/V4Session ; la session
 300 réutilise son observateur et ses budgets. H1/H2 réutilise boundary_capture,
@@ -78,7 +94,7 @@ de production et ses limites restent distinctes et inchangées.
 | session-300 | [run_session_300.py:observe](../scripts/run_session_300.py) | [protocol_campaign_collect.py:collect](../scripts/protocol_campaign_collect.py), vrai V4Lifecycle/V4Session et Session300 ; 300 s utiles, plafond 360 s. |
 | session-reconnect | [session_suite.py:_observe_reconnect](../scripts/session_suite.py) et [NoPongAfter120](../custom_components/hoben/v4_no_pong.py) | Même propriétaire partagé, SessionReconnect, trois ouvertures maximum ; fenêtre fonctionnelle historique de 360 s, plafond absolu 600 s. Aucun appel à observe_natural(). |
 | h1h2 | [boundary_capture.py:run_campaign](../scripts/boundary_capture.py) | Douze captures privées et nettoyage historiques inchangés ; plafond 1800 s. |
-| all / isolement | [run_campaign.py:run/execute](../scripts/run_campaign.py) | ACK après armement de la deadline, min(deadline parent, deadline étape), cleanup/reaping avant la suivante ; parent 3000 s et formulaire workflow_dispatch uniquement. |
+| all / isolement | [run_campaign.py:run/execute](../scripts/run_campaign.py) | ACK après armement de la deadline, min(deadline parent, deadline étape), cleanup/reaping avant la suivante ; parent 1200 s et formulaire workflow_dispatch uniquement. |
 | Projection / publication | [contrat Python](../scripts/campaign_runtime_contract.py) et [validation Node](../.github/scripts/campaign-report.cjs) | Deux validations indépendantes, données fermées, bornes individuelles/globales et interprétation explicite du résultat. |
 
 Le collecteur de reconnexion conserve par défaut sa validation historique.
@@ -124,13 +140,13 @@ NOT RUN.** La livraison n'autorise aucun dispatch ou rerun réel.
 | session-reconnect | 600 s | Banc HA isolé R5 : Pong de la première génération inhibés après 120 s, perte effective puis première reprise avant 240 s. Cleanup et lecture fraîche corrélée par reprise, Pong rétablis et stabilité 120 s après la dernière ouverture. Trois ouvertures, six refreshs maximum ; aucune panne par fermeture locale. Sans preuve complète, aucun SUCCESS. |
 | cleanup | 60 s | Ouverture/lecture puis fermeture effective, état arrêté et génération nettoyée. |
 | availability | 120 s | Deux refreshs, état last_update_success/data du vrai coordinator et catégories d’erreur ; aucune disponibilité fictive. |
-| all | 1800 s | Sept exécutions indépendantes, cleanup entre elles ; maxima individuels 1530 s, marge 270 s. |
+| all | 420 s | open-errors puis cleanup, indépendants ; maxima 150 s, marge 270 s. Acquisition initiale/fermeture seulement, pas validation push complète. |
 
 Les compléments ont six refreshs et deux ouvertures maximum, sauf R5 qui utilise
 les **trois** ouvertures déjà arbitrées pour le seul banc `session-reconnect`.
 La factory isolée conserve les vrais propriétaires, sans modifier l'API du
 client distribué. All
-vérifie aussi les plafonds globaux de 15 ouvertures et 42 refreshs.
+vérifie aussi les plafonds globaux de quatre ouvertures et douze refreshs (deux acquisitions planifiées).
 
 Le worker réutilise collect() de #112 : véritables HomeAssistant/ConfigEntry,
 HobenClient persistant et HobenDataUpdateCoordinator, persistance privée du
@@ -258,8 +274,8 @@ contrat scientifique ; le verdict courant Python/Node porte sur la campagne.
 `protocol/all` garde son arrêt après FAILURE ou NOT RUN ; une reconnexion
 INCONCLUSIVE avec cleanup peut laisser continuer, sans valider la campagne.
 
-`ha/all` tente les sept scénarios dans l'ordre même après un FAILURE fonctionnel
-(par exemple deux lectures valides sur six), exclusivement après reçu parent
+`ha/all` tente les deux scénarios sélectionnés dans l'ordre même après un FAILURE fonctionnel
+(par exemple acquisition initiale non validée), exclusivement après reçu parent
 `observed` et preuves validées : superviseur `started`, `reason=completed`,
 `reaped=true`, isolation `network=fixed_tls` et plafonds exacts, sans OOM ni
 limite PID ; cleanup client terminé, propriétaire arrêté, génération courante
@@ -274,9 +290,9 @@ avec catégorie fermée (`supervisor_refused`, `cleanup_failed`, `worker_failure
 `timeout`, `cancelled`, `memory`, `processes`, `budget`, ou refus parent).
 Le parent vérifie encore annulation et deadline absolue avant chaque lancement,
 avec sa réserve de deux secondes ; il n'alloue aucun budget supplémentaire.
-Les plafonds par scénario limitent sept workers à quatorze ouvertures et
-quarante-deux lectures au plus, dans les maxima globaux existants 15/42,
-1800 s, 1 Gio et 128 PID par worker isolé. Aucun chevauchement n'est autorisé.
+Les plafonds par scénario limitent les deux workers à quatre ouvertures et
+douze lectures au plus, dans les maxima globaux courants 4/12,
+420 s, 1 Gio et 128 PID par worker isolé. Aucun chevauchement n'est autorisé.
 Les validateurs Python et Node refusent indépendamment tout enchaînement après
 une étape dont ces preuves de sûreté manquent.
 
@@ -286,7 +302,7 @@ d'annulation réelle. Elle ne modifie ni ces critères, ni les plafonds, ni les 
 
 Le résultat global est SUCCESS uniquement si chaque étape est SUCCESS et le
 job collect a réussi. FAILURE, INCONCLUSIVE ou NOT RUN ne sont jamais effacés
-par une réussite ultérieure. Un rapport unique conserve les sept lignes HA,
+par une réussite ultérieure. Un rapport unique conserve les deux lignes HA sélectionnées,
 diagnostics, compteurs et durées expurgés ; JSON seul, rétention sept jours,
 runner sans environnement Hoben, aucun upload depuis collect.
 
@@ -298,6 +314,11 @@ propriété nouvelle du serveur et n'autorisent aucune campagne réelle.
 ## Validation et limites de livraison
 
 ### R4 — preuves de sûreté entre les sept scénarios HA
+
+Historique de #126 : l'ordre à sept scénarios et le plafond 1800 s ci-dessous
+sont remplacés par #258-A1. Les mêmes contrôles de sûreté continuent de
+s'appliquer aux deux scénarios sélectionnés, sans assouplissement.
+
 
 [Consigne HOBEN-126-HA-R4-ALL-INDEPENDENT-015](https://github.com/Guillaume0385/ha-hoben-community/issues/126#issuecomment-6664174856),
 base `experimental` `276549b0c4dd8e6fb8924c72bc3750287d1220db` après #185.

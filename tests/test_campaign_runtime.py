@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from scripts.campaign_runtime_contract import (
+    ALL_SCENARIOS,
     CHOICES,
     SECONDS,
     CampaignLimits,
@@ -144,7 +145,11 @@ def test_each_closed_report_has_independent_python_and_node_validation(
     assert validate_report(value) == value and node_accepts(value)
     assert "pr_number" not in json.dumps(value) and "merge_sha" not in json.dumps(value)
     assert value["actions_result"] == (
-        "FAILURE" if scenario in {"all", "session-reconnect"} else "SUCCESS"
+        "FAILURE"
+        if scenario == "session-reconnect"
+        or scenario == "all"
+        and campaign == "protocol"
+        else "SUCCESS"
     )
 
 
@@ -222,8 +227,8 @@ def test_all_is_sequential_with_cleanup_and_not_run_after_failure(campaign, stop
         executor=executor,
         clock=lambda: clock[0],
     )
-    expected = min(len(CHOICES[campaign]) - 1, stop_at + 1)
-    assert visited == list(CHOICES[campaign][:expected])
+    expected = min(len(ALL_SCENARIOS[campaign]), stop_at + 1)
+    assert visited == list(ALL_SCENARIOS[campaign][:expected])
     assert all(v["status"] == "NOT RUN" for v in value["stages"][expected:])
     assert node_accepts(value)
 
@@ -249,7 +254,7 @@ def test_cancel_before_first_ack_cannot_attest_a_scenario(campaign):
 def test_design_budgets_are_exact_and_legacy_ha_limit_is_not_extended():
     from scripts.ha_session_supervisor import Limits
 
-    assert list(SECONDS["protocol"].values()) == [15, 30, 45, 1800, 360, 600, 3000]
+    assert list(SECONDS["protocol"].values()) == [15, 30, 45, 1800, 360, 600, 1200]
     assert [SECONDS["ha"][s] for s in CHOICES["ha"]] == [
         360,
         90,
@@ -258,7 +263,7 @@ def test_design_budgets_are_exact_and_legacy_ha_limit_is_not_extended():
         600,
         60,
         120,
-        1800,
+        420,
     ]
     assert sum(SECONDS["protocol"][s] for s in CHOICES["protocol"][:-1]) == 2850
     assert sum(SECONDS["ha"][s] for s in CHOICES["ha"][:-1]) == 1530

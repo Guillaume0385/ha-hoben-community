@@ -4,13 +4,12 @@ import copy
 
 import pytest
 
-from scripts.campaign_runtime_contract import CHOICES, stage, validate_report
+from scripts.campaign_runtime_contract import ALL_SCENARIOS, stage, validate_report
 from scripts.ha_campaign_evidence import project
 from tests.test_campaign_runtime import envelope, ha_detail, node_accepts, observed
 from tests.test_campaign_verdicts_continue import campaign
-from tests.test_live_recovery_r2c import nominal_f1_detail
 
-NAMES = CHOICES["ha"][:-1]
+NAMES = ALL_SCENARIOS["ha"]
 UNSAFE = (
     ("cleanup_first", "cleanup_failed"),
     ("cleanup_event", "cleanup_failed"),
@@ -36,8 +35,8 @@ def value(scenario, detail):
     )
 
 
-def unsafe_value(kind):
-    d = nominal_f1_detail()
+def unsafe_value(kind, scenario="open-errors"):
+    d = functional_failure(scenario)["detail"]
     e, f = d["evidence"], d["evidence"]["diagnostic"]
     category = {
         "cleanup_first": "cleanup_failed",
@@ -49,7 +48,7 @@ def unsafe_value(kind):
         f["cleanup" if kind == "cleanup_event" else "terminal"] = [
             "a",
             1,
-            300000,
+            f["end_ms"] - 1,
             "cleanup_failed" if kind == "cleanup_event" else "cancelled",
             "cleanup",
             "observer",
@@ -80,7 +79,7 @@ def unsafe_value(kind):
         )
     else:
         f["first"] = ["a", 1, 0, category, "unknown", "observer", None]
-    return value("hoben-live", d)
+    return value(scenario, d)
 
 
 @pytest.mark.parametrize("kind,reason", UNSAFE)
@@ -88,9 +87,9 @@ def test_all_never_starts_a_new_worker_after_unsafe_f1(kind, reason):
     first = unsafe_value(kind)
     assert first["metrics"]["cleanup"]  # A summary flag alone is insufficient.
     r, visited = campaign(
-        lambda name: first if name == "hoben-live" else observed("ha", name)
+        lambda name: first if name == "open-errors" else observed("ha", name)
     )
-    assert visited == ["hoben-live"]
+    assert visited == ["open-errors"]
     assert r["stages"][0]["status"] == "FAILURE"
     assert all(
         s["status"] == "NOT RUN" and s["reason"] == reason for s in r["stages"][1:]
@@ -148,13 +147,13 @@ def functional_failure(name):
     return value(name, d)
 
 
-@pytest.mark.parametrize("failed_at", range(7))
-def test_every_safe_functional_failure_with_full_f1_runs_all_seven(failed_at):
+@pytest.mark.parametrize("failed_at", range(len(NAMES)))
+def test_every_safe_functional_failure_with_full_f1_runs_all_selected(failed_at):
     failed = functional_failure(NAMES[failed_at])
     r, visited = campaign(
         lambda name: failed if name == NAMES[failed_at] else observed("ha", name)
     )
-    assert visited == list(NAMES) and len(visited) == 7
+    assert visited == list(NAMES) and len(visited) == len(NAMES)
     assert all(s["started"] for s in r["stages"])
     assert r["stages"][failed_at] == failed
     assert r["actions_result"] == "FAILURE"
@@ -166,7 +165,7 @@ def test_every_safe_functional_failure_with_full_f1_runs_all_seven(failed_at):
 )
 @pytest.mark.parametrize("engine", ["python", "node"])
 def test_safe_functional_failure_cannot_justify_unexplained_not_run(reason, engine):
-    stages = [functional_failure("hoben-live")] + [
+    stages = [functional_failure("open-errors")] + [
         stage("ha", name, reason=reason) for name in NAMES[1:]
     ]
     r = envelope("ha", "all", stages)
@@ -179,7 +178,7 @@ def test_safe_functional_failure_cannot_justify_unexplained_not_run(reason, engi
 
 def test_individual_receipts_and_other_campaigns_keep_their_existing_contract():
     for kind, _ in UNSAFE:
-        v = unsafe_value(kind)
+        v = unsafe_value(kind, "hoben-live")
         r = envelope("ha", "hoben-live", [v])
         assert validate_report(r) and node_accepts(r)
         assert r["stages"][0] == v
@@ -197,23 +196,39 @@ def test_legacy_identity_refusal_stops_all_without_f1(category):
     r, visited = campaign(
         lambda name: failed if name == "open-errors" else observed("ha", name)
     )
-    assert visited == list(NAMES[:2])
+    assert visited == list(NAMES[:1])
     assert all(
         s["status"] == "NOT RUN" and s["reason"] == "identity_refused"
-        for s in r["stages"][2:]
+        for s in r["stages"][1:]
     )
     assert r["actions_result"] == "FAILURE"
 
 
 @pytest.mark.parametrize("category", ["eof", "close_client", "timeout", "protocol"])
 def test_cleaned_transient_incident_is_not_a_blanket_reason_to_stop_all(category):
-    from tests.test_live_recovery_r2 import recovered_detail
-
-    d = recovered_detail(category)
-    d["evidence"]["completed"] = False  # Functional criteria remain unfulfilled.
-    failed = value("hoben-live", d)
+    d = functional_failure("open-errors")["detail"]
+    d["evidence"]["diagnostic"]["first"] = [
+        "a",
+        1,
+        0,
+        category,
+        "post_open" if category == "close_client" else "tls_read",
+        "session" if category == "close_client" else "transport_read",
+        3 if category == "close_client" else None,
+    ]
+    if category == "close_client":
+        d["evidence"]["diagnostic"]["owners"][0]["close_client_subcode"] = 3
+        e = d["evidence"]
+        for witness in [s["observation"] for s in e["samples"]] + [
+            e["window"]["observation"],
+            e["cleanup"]["observation"],
+        ]:
+            witness.update(
+                loss_kind="close_client", loss_generation=1, close_client_subcode=3
+            )
+    failed = value("open-errors", d)
     r, visited = campaign(
-        lambda name: failed if name == "hoben-live" else observed("ha", name)
+        lambda name: failed if name == "open-errors" else observed("ha", name)
     )
     assert visited == list(NAMES)
     assert r["stages"][0] == failed and failed["status"] == "FAILURE"
@@ -221,7 +236,7 @@ def test_cleaned_transient_incident_is_not_a_blanket_reason_to_stop_all(category
 
 
 @pytest.mark.parametrize("unsafe", [False, True])
-def test_publication_preserves_all_seven_verdicts_and_the_safety_reason(
+def test_publication_preserves_all_selected_verdicts_and_the_safety_reason(
     tmp_path, unsafe
 ):
     import base64
@@ -230,10 +245,10 @@ def test_publication_preserves_all_seven_verdicts_and_the_safety_reason(
     from tests.test_campaign_publication import node
 
     first = (
-        unsafe_value("cleanup_first") if unsafe else functional_failure("hoben-live")
+        unsafe_value("cleanup_first") if unsafe else functional_failure("open-errors")
     )
     r, visited = campaign(
-        lambda name: first if name == "hoben-live" else observed("ha", name)
+        lambda name: first if name == "open-errors" else observed("ha", name)
     )
     encoded = base64.b64encode(json.dumps(r, separators=(",", ":")).encode()).decode()
     result = node("publish", tmp_path, "ha", "all", encoded=encoded)
@@ -245,7 +260,7 @@ def test_publication_preserves_all_seven_verdicts_and_the_safety_reason(
         assert f"| {s['scenario']} | {s['status']} |" in summary
     assert "dual-session-observation" not in [s["scenario"] for s in r["stages"]]
     if unsafe:
-        assert visited == ["hoben-live"]
+        assert visited == ["open-errors"]
         assert "Premier incident : a / génération 1 / cleanup_failed" in summary
         assert all(s["reason"] == "cleanup_failed" for s in r["stages"][1:])
     else:

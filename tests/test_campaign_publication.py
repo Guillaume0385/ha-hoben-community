@@ -57,7 +57,13 @@ def test_prepare_and_fresh_runner_publication_have_truthful_per_scenario_results
         (publisher / "hoben-campaign-published/report.json").read_text()
     )
     validate_report(public)
-    expected = "FAILURE" if scenario in {"all", "session-reconnect"} else "SUCCESS"
+    expected = (
+        "FAILURE"
+        if scenario == "session-reconnect"
+        or scenario == "all"
+        and campaign == "protocol"
+        else "SUCCESS"
+    )
     assert public["actions_result"] == expected and result.returncode == (
         0 if expected == "SUCCESS" else 1
     )
@@ -100,7 +106,7 @@ def test_absent_invalid_or_oversized_report_is_not_run_without_any_upload(
     )
     text = (tmp_path / "summary").read_text()
     rows = [line for line in text.splitlines() if line.startswith("| ")][2:]
-    assert len(rows) == 7 and all(" | NOT RUN | " in line for line in rows)
+    assert len(rows) == 2 and all(" | NOT RUN | " in line for line in rows)
     assert "Résultat global : **FAILURE**" in text
 
 

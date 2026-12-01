@@ -149,7 +149,9 @@ def test_current_workflow_from_admission_to_fresh_runner_report(
     )
     validate_report(public)
     assert public["provenance"] == provenance
-    assert result.returncode == (0 if selection != "all" else 1)
+    assert result.returncode == (
+        1 if campaign == "protocol" and selection == "all" else 0
+    )
     summary = (publisher / "summary").read_text()
     assert provenance["sha"] in summary and provenance["ref"] in summary
     assert "tentative `" + str(attempt) + "`" in summary
@@ -160,7 +162,7 @@ def test_current_workflow_from_admission_to_fresh_runner_report(
         assert "1 Gio" in summary and "128 PID" in summary and "RX" not in summary
     else:
         if selection == "all":
-            assert "1 Mio RX par session" in summary
+            assert "1 Mio RX" in summary
 
 
 @pytest.mark.parametrize("campaign", CHOICES)
