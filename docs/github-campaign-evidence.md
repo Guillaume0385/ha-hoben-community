@@ -415,7 +415,7 @@ GitHub/Hoben réel, raccordement live, dispatch/rerun/claim, secret, commande,
 transport GET, le lecteur d'arbre ou les contrôles d'intégrité actifs.** Les
 liens de code et de tests historiques sont épinglés avant retrait. Les
 [gardes transport/arbre conservés](../tests/test_github_campaign_workflow_blob.py)
-exercent leurs composants maintenus ; voir le bilan de l'[audit B7](pre-release-audit-a1.md).
+exercent leurs composants maintenus ; voir le bilan historique de l'[audit B7](https://github.com/Guillaume0385/ha-hoben-community/blob/104cec1b73ff47364f831db4b80c5e1b5df764c5/docs/pre-release-audit-a1.md?plain=1#L706).
 
 Base experimental `e06b469a5c8e28763fb42fd7f80698cfde7cee1e`, après #143.
 [github_campaign_workflow_blob.py](https://github.com/Guillaume0385/ha-hoben-community/blob/e72aabcc4771ddaff52265cac793053d88206958/scripts/github_campaign_workflow_blob.py)
@@ -511,7 +511,7 @@ activation, promotion main ou fusion DEV. Livraison puis STOP.
 **Archive B6 : le lecteur décrit ci-dessous est retiré, sans changer le transport
 GET partagé ni ses routes.** Les liens de code et de tests historiques sont
 épinglés à leur version avant retrait. Les [gardes HTTP maintenus](../tests/test_github_campaign_actions_registry.py)
-testent désormais directement le transport ; voir la matrice de l'[audit B6](pre-release-audit-a1.md).
+testent désormais directement le transport ; voir la matrice historique de l'[audit B6](https://github.com/Guillaume0385/ha-hoben-community/blob/104cec1b73ff47364f831db4b80c5e1b5df764c5/docs/pre-release-audit-a1.md?plain=1#L651).
 
 Base experimental `2a19df8f05fbea245b011ccef182df65f2f1c566`, après #144.
 [github_campaign_actions_registry.py](https://github.com/Guillaume0385/ha-hoben-community/blob/64383c9524adab10a0be3a4c8d8002fe200913d0/scripts/github_campaign_actions_registry.py)
