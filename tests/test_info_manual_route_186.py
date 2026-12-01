@@ -1,6 +1,7 @@
 """D7 wiring is reviewed separately from the unavailable live continuation proof."""
 
 import asyncio
+import copy
 import hashlib
 import json
 import subprocess
@@ -13,6 +14,103 @@ from tests.info_delivery_worker_fixture_186 import run_worker_case
 from tests.tls_read_candidate_186 import RESPONSE
 
 ROOT = Path(__file__).resolve().parents[1]
+HA_WORKFLOW = ".github/workflows/hoben-ha-manual.yml"
+BASE_HA_DIGEST = "f1f27e60304f2f3b44c08e9b88e13064e5e0f80de40f3396d57a84c2f7b02eff"
+
+
+def previous_ha_source(candidate):
+    """Invert only the authorized #258 refusal delta, anchored to exact base bytes."""
+    current = (
+        "        const allScenarios = {\n"
+        "          protocol: ['tls-only', 'session-open', 'read-v4-state', "
+        "'session-300', 'session-reconnect'],\n"
+        "          ha: ['open-errors', 'cleanup'],\n"
+        "        };\n"
+        "        const selected = scenario === 'all' ? "
+        "(allScenarios[process.env.CAMPAIGN] || []) :"
+    )
+    previous = (
+        "        const selected = scenario === 'all' ? choices.filter("
+        "x => x !== 'all' && x !== 'dual-session-observation') :"
+    )
+    assert candidate.count(current) == 1
+    baseline = candidate.replace(current, previous)
+    assert hashlib.sha256(baseline.encode()).hexdigest() == BASE_HA_DIGEST
+    return baseline
+
+
+def test_258_ha_yaml_changes_only_the_result_refusal_script():
+    candidate = (ROOT / HA_WORKFLOW).read_text()
+    before = yaml.safe_load(previous_ha_source(candidate))
+    after = yaml.safe_load(candidate)
+    assert (
+        before["jobs"]["result"]["steps"][0]["run"]
+        != after["jobs"]["result"]["steps"][0]["run"]
+    )
+    before["jobs"]["result"]["steps"][0]["run"] = after["jobs"]["result"]["steps"][0][
+        "run"
+    ]
+    assert before == after  # Triggers, menus, jobs, native policy and admission.
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "old",
+        "whitespace",
+        "trigger",
+        "mutex",
+        "environment",
+        "permissions",
+        "admission",
+    ],
+)
+def test_258_exact_ha_pin_refuses_other_sources_even_with_a_rehashed_manifest(mutation):
+    manifest = json.loads((ROOT / ".github/info-manual-route.json").read_text())
+    sources = {name: (ROOT / name).read_text() for name in manifest["files"]}
+    code = """
+const fs=require('node:fs'),route=require('./.github/scripts/info-manual-route.cjs');
+const v=JSON.parse(fs.readFileSync(0,'utf8'));
+try {route.assess(v.manifest,v.sources);process.stdout.write('accepted');}
+catch(_){process.exitCode=1;}
+"""
+
+    def accepts(candidate_manifest, candidate_sources):
+        result = subprocess.run(
+            ["node", "-e", code],
+            cwd=ROOT,
+            input=json.dumps(
+                dict(manifest=candidate_manifest, sources=candidate_sources)
+            ),
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        assert result.stderr == ""
+        return result.returncode == 0 and result.stdout == "accepted"
+
+    assert accepts(manifest, sources)
+    source = sources[HA_WORKFLOW]
+    if mutation == "old":
+        changed = previous_ha_source(source)
+    elif mutation == "whitespace":
+        changed = source + "\n"
+    else:
+        old, new = {
+            "trigger": ("  workflow_dispatch:", "  push:"),
+            "mutex": ("cancel-in-progress: false", "cancel-in-progress: true"),
+            "environment": (
+                "environment: hoben-live",
+                "environment: hoben-experimental",
+            ),
+            "permissions": ("permissions: {}", "permissions: {contents: write}"),
+            "admission": ("process.exitCode = 1;", "process.exitCode = 0;"),
+        }[mutation]
+        assert old in source
+        changed = source.replace(old, new, 1)
+    forged = copy.deepcopy(manifest)
+    forged["files"][HA_WORKFLOW] = hashlib.sha256(changed.encode()).hexdigest()
+    assert not accepts(forged, sources | {HA_WORKFLOW: changed})
 
 
 def workflow():
@@ -105,11 +203,13 @@ def test_historical_jobs_and_dedicated_ha_workflow_are_identical_to_d7_base():
     ).hexdigest() == (
         "b385c52d37eabba97105ff9fa061f541a786600704abc9169ae3f19ae0c5e656"
     )
+    # #258 authorizes only the refusal-script delta, reconstructed against the
+    # exact old bytes and checked structurally above. All other D7 jobs stay pinned.
     assert (
         hashlib.sha256(
             (ROOT / ".github/workflows/hoben-ha-manual.yml").read_bytes()
         ).hexdigest()
-        == "f1f27e60304f2f3b44c08e9b88e13064e5e0f80de40f3396d57a84c2f7b02eff"
+        == "f8548c9283804770af7d04debe30b4c80d55d346f0013fbea61f5131f1adc311"
     )
 
 

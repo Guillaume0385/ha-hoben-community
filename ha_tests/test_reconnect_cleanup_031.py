@@ -1,6 +1,7 @@
 """#126/031: real owners and suspended synthetic closes, never live sockets."""
 
 import asyncio
+import copy
 
 import pytest
 from conftest import DEVICE_GUID, assert_private_values_absent
@@ -16,7 +17,13 @@ from scripts.campaign_runtime_contract import stage, validate_report
 from scripts.ha_campaign_evidence import empty, project
 from scripts.ha_campaign_observer import observe
 from scripts.run_campaign import run
-from tests.test_campaign_runtime import PROVENANCE, envelope, node_accepts, observed
+from tests.test_campaign_runtime import (
+    PROVENANCE,
+    envelope,
+    ha_detail,
+    node_accepts,
+    observed,
+)
 
 
 def suspend_close(peers, monkeypatch, *, generation=1):
@@ -218,30 +225,68 @@ def validated(evidence, elapsed, *, reason="completed"):
     )
     report = envelope("ha", "session-reconnect", [value])
     assert validate_report(report) and node_accepts(report)
+    # Keep the genuine multi-generation proof under its individual selection.
+    # It cannot be relabelled as the one-acquisition open-errors observer.
+    original = copy.deepcopy(evidence)
+    first_detail = ha_detail("open-errors")
+    first_evidence = first_detail["evidence"]
+    first_evidence["completed"] = False  # A safe functional KO may continue.
+    first_evidence["cleanup"]["completed"] = evidence["cleanup"]["completed"]
+    final = first_evidence["cleanup"]["observation"]
+    actual_final = evidence["cleanup"]["observation"]
+    final.update(
+        stopped=actual_final["stopped"],
+        cleanup_failed=actual_final["cleanup_failed"],
+        cleaned_generation=1 if m["cleanup"] else None,
+    )
+    first_detail["supervisor"]["reason"] = reason
+    first_metrics = project("open-errors", first_detail)
+    assert first_metrics["cleanup"] is m["cleanup"]
+    assert first_metrics["reads"] == first_metrics["reads_ok"] == 1
+    first = stage(
+        "ha",
+        "open-errors",
+        started=True,
+        reason="observed",
+        elapsed_ms=first_detail["supervisor"]["elapsed_ms"],
+        metrics=first_metrics,
+        detail=first_detail,
+    )
     clock = [0.0]
+    visited = []
 
     def execute(campaign, name, *args, **kwargs):
-        result = value if name == "session-reconnect" else observed("ha", name)
+        visited.append(name)
+        result = first if name == "open-errors" else observed("ha", name)
         # One millisecond of parent bookkeeping is outside the worker receipt;
         # don't manufacture exact floating-point equality of summed durations.
         clock[0] += (result["elapsed_ms"] + 1) / 1000
         return result
 
-    # Feed the actual owner evidence into the all gate; other isolated workers
-    # supply closed fixtures. A recovered read never overrides unsafe cleanup.
+    # Replay the same cleanup/cancellation condition on an applicable, closed
+    # one-acquisition fixture. Never inject excluded session-reconnect into all.
     report = run(
         "ha", "all", PROVENANCE, b"synthetic", executor=execute, clock=lambda: clock[0]
     )
     assert validate_report(report) and node_accepts(report)
-    assert report["actions_result"] == "FAILURE"  # no synthetic live completion
-    for result in report["stages"][-2:]:
-        if m["cleanup"] and reason == "completed":
-            assert result["started"] and result["status"] == "SUCCESS"
-        else:
-            assert not result["started"] and result["status"] == "NOT RUN"
-            assert result["reason"] == (
-                "cleanup_failed" if not m["cleanup"] else reason
-            )
+    assert report["stages"][0] == first and first["status"] == "FAILURE"
+    assert report["actions_result"] == "FAILURE"
+    assert [s["scenario"] for s in report["stages"]] == ["open-errors", "cleanup"]
+    result = report["stages"][1]
+    if m["cleanup"] and reason == "completed":
+        assert visited == ["open-errors", "cleanup"]
+        assert result["started"] and result["status"] == "SUCCESS"
+    else:
+        assert visited == ["open-errors"]
+        assert not result["started"] and result["status"] == "NOT RUN"
+        assert result["reason"] == ("cleanup_failed" if not m["cleanup"] else reason)
+        forged = copy.deepcopy(report)
+        forged["stages"][1] = observed("ha", "cleanup")
+        forged["elapsed_ms"] += forged["stages"][1]["elapsed_ms"]
+        with pytest.raises(ValueError):
+            validate_report(forged)
+        assert not node_accepts(forged)
+    assert evidence == original  # No cleanup witness repaired or discarded.
     return m
 
 
