@@ -46,7 +46,7 @@ est historique pour cette procédure, reste inchangé et partage le même mutex.
 | `h1h2` | Douze observations bornées collectées. Résultat scientifique **INCONCLUSIVE**, aucune frontière universelle démontrée. | 1800 s ; 6 H1 + 6 H2, 90 s et 1 Mio RX par session |
 | `session-300` | Fenêtre utile de 300 s du collecteur existant et réponse corrélée. | 360 s ; 3 ouvertures, 6 lectures maximum à cadence ≥60 s, 1 Mio RX total |
 | `session-reconnect` | Test expérimental : Pong inhibés dès 120 s sur la première génération, perte puis réouverture avant 240 s, lecture corrélée, Pong rétablis et 120 s stables. Sans ces preuves : INCONCLUSIVE. | 600 s ; 3 ouvertures, 10 lectures maximum à cadence ≥60 s, 1 Mio RX total |
-| `all` | Les six étapes ci-dessus, séquentiellement, orchestration et nettoyage inclus. | 3000 s (50 min) ; somme des maxima individuels 2850 s, marge 150 s |
+| `all` | `tls-only`, `session-open`, `read-v4-state`, `session-300`, `session-reconnect`, dans cet ordre. H1/H2 individuel seulement. | 1200 s (20 min) ; maxima 1050 s, marge 150 s |
 
 `transport` ne démontre ni un EOF TLS ni une cause serveur. `close_client`
 conserve sa catégorie et son sous-code numérique. L’inhibition des seuls Pong
@@ -57,6 +57,17 @@ universelle. La campagne protocole ne valide pas l’intégration HA.
 
 ## Choisir un scénario Home Assistant
 
+Depuis #258-A1, `all` HA est un contrôle limité d'acquisition initiale/cleanup,
+**pas une validation complète du plugin push actuel**. Le worker historique
+n'active pas `push_updates=True`. `hoben-live`, `refresh-v4`, `session-reuse`,
+`session-reconnect` et `availability` restent disponibles individuellement,
+avec leurs assertions antérieures de lectures répétées ; ils sont exclus de
+`all` jusqu'à adaptation des observateurs/preuves au push, au silence et à la
+grâce de 300 s après perte effective. `open-errors` ne couvre ni le config-flow
+ni le bootstrap hors ligne #220. `dual-session-observation` reste hors `all`.
+Les lignes exclues ne sont jamais présentées comme réussies dans le rapport.
+
+
 | Choix | Observation avec les vrais HobenClient et coordinator | Maximum absolu, nettoyage inclus |
 | --- | --- | --- |
 | `hoben-live` | Preuve #112 réutilisée : 6 refreshs, session persistante encore active à 300 s utiles monotones. | 360 s, collecte 330 s |
@@ -66,13 +77,13 @@ universelle. La campagne protocole ne valide pas l’intégration HA.
 | `session-reconnect` | Test HA isolé : inhibition des seuls Pong après 120 s sur la première génération, perte effective et première reprise avant 240 s. Chaque reprise exige cleanup et lecture fraîche corrélée ; 120 s stables après la dernière ouverture avec Pong rétablis. Aucun changement aux Pong du client HA installé. | 600 s ; 3 ouvertures, 6 refreshs maximum |
 | `cleanup` | Un refresh puis fermeture effectivement attestée. | 60 s |
 | `availability` | Deux refreshs réussis et disponibilité constatée du coordinator à la fin de l’observation. | 120 s |
-| `all` | Les sept étapes ci-dessus, indépendantes et séquentielles. | 1800 s ; somme des maxima individuels 1530 s |
+| `all` | `open-errors`, puis `cleanup` : acquisition initiale et fermeture uniquement. | 420 s ; maxima 150 s, marge 270 s |
 
 Chaque exécution HA garde **1 Gio de mémoire agrégée**, **128 PID/threads**,
 six refreshs maximum et deux ouvertures, sauf `session-reconnect` dont le banc
 R5 utilise les trois ouvertures déjà arbitrées. Le client distribué garde son
-API et sa politique propres. Le plafond global `all` est de quinze
-ouvertures et quarante-deux refreshs. **Aucun quota, compteur ou proxy RX HA.**
+API et sa politique propres. Le plafond global `all` est de quatre
+ouvertures et douze refreshs (plafonds défensifs ; deux acquisitions planifiées). **Aucun quota, compteur ou proxy RX HA.**
 Ces maxima ne sont pas des durées minimales ni des preuves de réussite.
 
 Une lecture ultérieure réussie n’efface pas une erreur antérieure dans les
@@ -98,7 +109,7 @@ la durée, le plafond, les lectures réussies/tentées et le nettoyage attesté.
 | NOT RUN | Étape non commencée ou preuve absente/refusée. Ne démontre pas à lui seul qu’aucune connexion n’a pu avoir lieu. |
 
 `protocol/all` conserve son arrêt après FAILURE ou NOT RUN et peut poursuivre
-après INCONCLUSIVE entièrement collecté/nettoyé. `ha/all` tente les sept étapes
+après INCONCLUSIVE entièrement collecté/nettoyé. `ha/all` tente les deux étapes sélectionnées
 malgré un KO fonctionnel uniquement après preuves de cleanup/isolation/sûreté ;
 une annulation, une erreur de nettoyage ou une preuve insuffisante laisse les
 étapes suivantes NOT RUN. Voir les [conditions R4](manual-test-campaign-runtime.md#r4--preuves-de-sûreté-entre-les-sept-scénarios-ha).

@@ -6,7 +6,12 @@ import json
 
 import pytest
 
-from scripts.campaign_runtime_contract import CHOICES, stage, validate_report
+from scripts.campaign_runtime_contract import (
+    ALL_SCENARIOS,
+    SECONDS,
+    stage,
+    validate_report,
+)
 from scripts.ha_campaign_evidence import project
 from scripts.run_campaign import run
 from tests.test_campaign_publication import node
@@ -49,7 +54,9 @@ def campaign(executor, *, cancelled=lambda: False):
     visited = []
 
     def execute(c, name, payload, deadline, **kwargs):
-        assert c == "ha" and deadline <= 1800 and not kwargs["cancelled"]()
+        assert (
+            c == "ha" and deadline <= SECONDS["ha"]["all"] and not kwargs["cancelled"]()
+        )
         visited.append(name)
         result = executor(name)
         clock[0] += result["elapsed_ms"] / 1000
@@ -79,8 +86,8 @@ def test_independent_node_accepts_new_contract_receipts(kind):
         value = envelope("protocol", "h1h2")
         value["stages"][0]["status"] = value["actions_result"] = "SUCCESS"
     else:
-        stages = [observed("ha", s) for s in CHOICES["ha"][:-1]]
-        stages[0] = failure("hoben-live")
+        stages = [observed("ha", s) for s in ALL_SCENARIOS["ha"]]
+        stages[0] = failure("open-errors")
         value = envelope("ha", "all", stages)
     assert node_accepts(value)
     assert validate_report(value) == value
@@ -123,15 +130,17 @@ def test_h1h2_incomplete_or_failed_receipt_cannot_be_promoted(field, value):
     assert not node_accepts(report)
 
 
-@pytest.mark.parametrize("failed_at", range(7))
+@pytest.mark.parametrize("failed_at", range(len(ALL_SCENARIOS["ha"])))
 def test_ha_all_continues_after_each_safe_failure_and_retains_every_result(failed_at):
     def execute(name):
         return (
-            failure(name) if name == CHOICES["ha"][failed_at] else observed("ha", name)
+            failure(name)
+            if name == ALL_SCENARIOS["ha"][failed_at]
+            else observed("ha", name)
         )
 
     report, visited = campaign(execute)
-    assert visited == list(CHOICES["ha"][:-1])
+    assert visited == list(ALL_SCENARIOS["ha"])
     assert report["stages"][failed_at]["status"] == "FAILURE"
     assert all(s["started"] for s in report["stages"])
     assert report["actions_result"] == "FAILURE"
@@ -141,24 +150,19 @@ def test_later_successes_do_not_erase_two_prior_failures():
     report, visited = campaign(
         lambda name: (
             failure(name)
-            if name in {"hoben-live", "session-reconnect"}
+            if name in {"open-errors", "cleanup"}
             else observed("ha", name)
         )
     )
-    assert len(visited) == 7
+    assert len(visited) == 2
     assert [s["status"] for s in report["stages"]] == [
         "FAILURE",
-        "SUCCESS",
-        "SUCCESS",
-        "SUCCESS",
         "FAILURE",
-        "SUCCESS",
-        "SUCCESS",
     ]
     assert report["actions_result"] == "FAILURE"
 
 
-def test_two_of_six_reads_fail_operationally_but_allow_independent_ha_observers():
+def test_individual_two_of_six_reads_still_fail_operationally():
     value = observed("ha", "hoben-live")
     e = value["detail"]["evidence"]
     for sample in e["samples"][2:]:
@@ -167,35 +171,31 @@ def test_two_of_six_reads_fail_operationally_but_allow_independent_ha_observers(
     e["window"]["observation"]["read_sequence"] = 2
     e["cleanup"]["observation"]["read_sequence"] = 2
     value = reproject(value)
-    report, visited = campaign(
-        lambda name: value if name == "hoben-live" else observed("ha", name)
-    )
-    assert len(visited) == 7
+    report = envelope("ha", "hoben-live", [value])
+    assert validate_report(report) and node_accepts(report)
     assert report["stages"][0]["metrics"]["reads_ok"] == 2
     assert report["stages"][0]["metrics"]["completed"] is True
     assert report["stages"][0]["status"] == report["actions_result"] == "FAILURE"
 
 
-def test_seven_successful_ha_observers_are_globally_successful():
+def test_selected_successful_ha_observers_are_globally_successful():
     # Reuse a controlled recovery receipt already proven by the #126/027 tests.
     from tests.test_ha_controlled_evidence import controlled
 
-    def execute(name):
-        if name != "session-reconnect":
-            return observed("ha", name)
-        detail = controlled()
-        return stage(
-            "ha",
-            name,
-            started=True,
-            reason="observed",
-            elapsed_ms=detail["supervisor"]["elapsed_ms"],
-            metrics=project(name, detail),
-            detail=detail,
-        )
-
-    report, visited = campaign(execute)
-    assert len(visited) == 7 and report["actions_result"] == "SUCCESS"
+    detail = controlled()
+    individual = stage(
+        "ha",
+        "session-reconnect",
+        started=True,
+        reason="observed",
+        elapsed_ms=detail["supervisor"]["elapsed_ms"],
+        metrics=project("session-reconnect", detail),
+        detail=detail,
+    )
+    assert validate_report(envelope("ha", "session-reconnect", [individual]))
+    assert node_accepts(envelope("ha", "session-reconnect", [individual]))
+    report, visited = campaign(lambda name: observed("ha", name))
+    assert len(visited) == 2 and report["actions_result"] == "SUCCESS"
 
 
 @pytest.mark.parametrize(
@@ -216,7 +216,7 @@ def test_seven_successful_ha_observers_are_globally_successful():
     ],
 )
 def test_unsafe_failure_stops_and_forged_continuation_is_refused(unsafe, reason):
-    value = failure("hoben-live")
+    value = failure("open-errors")
     if unsafe == "missing_detail":
         value["detail"] = None
     elif unsafe in {"outer_worker", "unattested_outer"}:
@@ -242,13 +242,13 @@ def test_unsafe_failure_stops_and_forged_continuation_is_refused(unsafe, reason)
     report, visited = campaign(
         lambda name: value if name == value["scenario"] else observed("ha", name)
     )
-    at = CHOICES["ha"].index(value["scenario"])
+    at = ALL_SCENARIOS["ha"].index(value["scenario"])
     assert len(visited) == at + 1
     assert all(
         s["status"] == "NOT RUN" and s["reason"] == reason
         for s in report["stages"][at + 1 :]
     )
-    report["stages"][at + 1] = observed("ha", CHOICES["ha"][at + 1])
+    report["stages"][at + 1] = observed("ha", ALL_SCENARIOS["ha"][at + 1])
     report["elapsed_ms"] += report["stages"][at + 1]["elapsed_ms"]
     with pytest.raises(ValueError):
         validate_report(report)
@@ -260,7 +260,7 @@ def test_unsafe_failure_stops_and_forged_continuation_is_refused(unsafe, reason)
 )
 def test_unstarted_refusal_never_allows_a_later_scenario(reason):
     report, visited = campaign(lambda name: stage("ha", name, reason=reason))
-    assert visited == ["hoben-live"]
+    assert visited == ["open-errors"]
     assert all(
         s["status"] == "NOT RUN" and s["reason"] == reason for s in report["stages"]
     )
@@ -273,7 +273,7 @@ def test_parent_budget_or_cancellation_after_safe_failure_prevents_next_worker(c
 
     def execute(c, name, *args, **kwargs):
         visited.append(name)
-        clock[0] = 1799 if not cancel else 309
+        clock[0] = SECONDS["ha"]["all"] - 1 if not cancel else 8
         return failure(name)
 
     report = attest(
@@ -287,7 +287,7 @@ def test_parent_budget_or_cancellation_after_safe_failure_prevents_next_worker(c
             cancelled=lambda: cancel and bool(visited),
         )
     )
-    assert visited == ["hoben-live"]
+    assert visited == ["open-errors"]
     assert all(
         s["status"] == "NOT RUN"
         and s["reason"] == ("cancelled" if cancel else "timeout")
@@ -296,7 +296,7 @@ def test_parent_budget_or_cancellation_after_safe_failure_prevents_next_worker(c
 
 
 def test_protocol_all_still_refuses_continuation_after_functional_failure():
-    stages = [observed("protocol", s) for s in CHOICES["protocol"][:-1]]
+    stages = [observed("protocol", s) for s in ALL_SCENARIOS["protocol"]]
     stages[0]["metrics"]["completed"] = False
     stages[0]["status"] = "FAILURE"
     report = envelope("protocol", "all", stages)
@@ -306,7 +306,7 @@ def test_protocol_all_still_refuses_continuation_after_functional_failure():
 
 
 def test_protocol_all_complete_observations_can_succeed_without_proving_framing():
-    stages = [observed("protocol", s) for s in CHOICES["protocol"][:-1]]
+    stages = [observed("protocol", s) for s in ALL_SCENARIOS["protocol"]]
     recovery = stages[-1]
     recovery["metrics"].update(
         recovered=True,
@@ -349,8 +349,8 @@ def test_protocol_all_complete_observations_can_succeed_without_proving_framing(
     ],
 )
 def test_continuation_never_repairs_an_unproven_isolation_receipt(field, value):
-    stages = [observed("ha", s) for s in CHOICES["ha"][:-1]]
-    stages[0] = failure("hoben-live")
+    stages = [observed("ha", s) for s in ALL_SCENARIOS["ha"]]
+    stages[0] = failure("open-errors")
     stages[0]["detail"]["supervisor"][field] = value
     report = envelope("ha", "all", stages)
     with pytest.raises(ValueError):
@@ -358,9 +358,9 @@ def test_continuation_never_repairs_an_unproven_isolation_receipt(field, value):
     assert not node_accepts(report)
 
 
-def test_publication_keeps_all_seven_rows_and_failed_global_result(tmp_path):
+def test_publication_keeps_all_selected_rows_and_failed_global_result(tmp_path):
     report, _ = campaign(
-        lambda name: failure(name) if name == "hoben-live" else observed("ha", name)
+        lambda name: failure(name) if name == "open-errors" else observed("ha", name)
     )
     encoded = base64.b64encode(
         json.dumps(report, separators=(",", ":")).encode()

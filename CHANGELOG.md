@@ -1,5 +1,14 @@
 # Changelog
 
+## En cours — #258-A1, sélections all des campagnes manuelles
+
+- `all` protocole exclut H1/H2, qui reste sélectionnable individuellement.
+- `all` HA se limite à `open-errors` et `cleanup` ; les scénarios historiques
+  à lectures répétées restent individuels. Ce contrôle initial ne valide pas
+  encore le mode push, la reconnexion ou le bootstrap hors ligne.
+- Plans, rapports Python/Node/refus YAML et plafonds parent 1200/420 s alignés ;
+  critères individuels, arrêts sûrs et protections inchangés. Tests réels NOT RUN.
+
 ## En cours — #219-006, disponibilité liée à la connexion
 
 - Retrait du timer d'âge DataUpdated du mode HA push : les dernières mesures

@@ -7,14 +7,17 @@ const multi=require('./ha-reconnect-proof.cjs');
 const files=require('./experimental-report-file.cjs');
 const choices={protocol:['tls-only','session-open','read-v4-state','h1h2','session-300','session-reconnect','all'],
   ha:['hoben-live','open-errors','refresh-v4','session-reuse','session-reconnect','cleanup','availability','all']};
-const seconds={protocol:[15,30,45,1800,360,600,3000],ha:[360,90,120,180,600,60,120,1800]};
+// Independent #258 subsets: individual choices and their evidence stay intact.
+const allScenarios={protocol:['tls-only','session-open','read-v4-state','session-300','session-reconnect'],
+  ha:['open-errors','cleanup']};
+const seconds={protocol:[15,30,45,1800,360,600,1200],ha:[360,90,120,180,600,60,120,420]};
 const errors=['none','authentication','authorization','transport','protocol','timeout','closed','budget','unexpected'];
 const reasons=['observed','not_observed','not_started','context_refused','identity_refused','worker_failure','timeout',
   'cancelled','cleanup_failed','report_refused','supervisor_refused','memory','processes','previous_failure','budget'];
 const maxBytes=64*1024;
 const dual='dual-session-observation';
 const cap=(c,s)=>c==='ha'&&s===dual?900000:seconds[c][choices[c].indexOf(s)]*1000;
-const names=(c,s)=>{check(Object.hasOwn(choices,c)&&(choices[c].includes(s)||c==='ha'&&s===dual));return s==='all'?choices[c].slice(0,-1):[s];};
+const names=(c,s)=>{check(Object.hasOwn(choices,c)&&(choices[c].includes(s)||c==='ha'&&s===dual));return s==='all'?allScenarios[c]:[s];};
 const blank=(c='protocol',s=null)=>({opens:0,reads:0,reads_ok:0,pings:c==='ha'||s==='h1h2'?null:0,pongs:c==='ha'||s==='h1h2'?null:0,h1_sessions:c==='ha'?null:0,h2_sessions:c==='ha'?null:0,useful_ms:0,
   completed:false,cleanup:false,reused:false,recovered:false,available:false,continuous:false,
   loss_kind:'none',close_client_subcode:null,error:'none'});
@@ -318,7 +321,7 @@ function validate(r) {
       check(!['previous_failure','not_started','not_observed','observed'].includes(v.reason));
     stopped=stopped||continuationStopReason(v,r.campaign,r.selection)!==null;});
   check(r.stages.reduce((n,v)=>n+v.elapsed_ms,0)<=r.elapsed_ms);
-  if(r.campaign==='ha')check(r.stages.reduce((n,v)=>n+v.metrics.opens,0)<=15&&r.stages.reduce((n,v)=>n+v.metrics.reads,0)<=42);
+  if(r.campaign==='ha')check(r.stages.reduce((n,v)=>n+v.metrics.opens,0)<=(r.selection==='all'?4:15)&&r.stages.reduce((n,v)=>n+v.metrics.reads,0)<=(r.selection==='all'?12:42));
   check(['pending','success','failure','cancelled','skipped','unattested'].includes(r.collection_result));
   check(r.actions_result===(r.collection_result==='success'&&r.stages.every(v=>v.status==='SUCCESS')?'SUCCESS':'FAILURE'));
   check(Buffer.byteLength(JSON.stringify(r))<=maxBytes);return r;
@@ -367,6 +370,8 @@ function summary(r,env) {
       'Provenance informative : `'+p.ref+'` · SHA `'+p.sha+'` · run `'+p.run_id+'` · tentative `'+p.run_attempt+'`.',
       '', 'Durée totale : '+duration(r.elapsed_ms)+' ; plafond absolu : '+duration(cap(r.campaign,r.selection))+' (nettoyage inclus).','');
   } else lines.push('Résultat global : **FAILURE**. Rapport absent ou refusé : `report_not_attested`. Durée et provenance non attestées.','');
+  if(c==='ha'&&selectedNames.join(',')===allScenarios.ha.join(','))lines.push(
+    'all HA : acquisition initiale et cleanup seulement. Push DataUpdated, silence, reconnexion et bootstrap hors ligne non validés par cette sélection. Scénarios historiques conservés individuellement.','');
   lines.push('| Scénario | Résultat | Diagnostic | Durée | Plafond absolu | Lectures réussies / tentées | Nettoyage |',
     '| --- | --- | --- | --- | --- | --- | --- |');
   for(const s of selectedNames) {

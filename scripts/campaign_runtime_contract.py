@@ -13,9 +13,21 @@ from scripts.ha_campaign_plan import OPTIONAL_CHOICES
 from scripts.protocol_campaign_plan import CHOICES as PROTOCOL_CHOICES
 
 CHOICES = {"protocol": PROTOCOL_CHOICES, "ha": HA_CHOICES}
+# #258: current regression subsets, separate from historical individual choices.
+# HA covers initial acquisition/cleanup only, not push or loss recovery yet.
+ALL_SCENARIOS = {
+    "protocol": (
+        "tls-only",
+        "session-open",
+        "read-v4-state",
+        "session-300",
+        "session-reconnect",
+    ),
+    "ha": ("open-errors", "cleanup"),
+}
 SECONDS = {
-    "protocol": dict(zip(PROTOCOL_CHOICES, (15, 30, 45, 1800, 360, 600, 3000))),
-    "ha": dict(zip(HA_CHOICES, (360, 90, 120, 180, 600, 60, 120, 1800))),
+    "protocol": dict(zip(PROTOCOL_CHOICES, (15, 30, 45, 1800, 360, 600, 1200))),
+    "ha": dict(zip(HA_CHOICES, (360, 90, 120, 180, 600, 60, 120, 420))),
 }
 SECONDS["ha"].update({"dual-session-observation": 900})
 MAX_REPORT_BYTES = 64 * 1024
@@ -62,7 +74,7 @@ def plan(campaign, selection):
             and selection in OPTIONAL_CHOICES
         )
     )
-    return CHOICES[campaign][:-1] if selection == "all" else (selection,)
+    return ALL_SCENARIOS[campaign] if selection == "all" else (selection,)
 
 
 def scenarios(campaign):
@@ -619,8 +631,14 @@ def validate_report(report):
         )
     need(sum(s["elapsed_ms"] for s in report["stages"]) <= report["elapsed_ms"])
     if campaign == "ha":
-        need(sum(s["metrics"]["opens"] for s in report["stages"]) <= 15)
-        need(sum(s["metrics"]["reads"] for s in report["stages"]) <= 42)
+        need(
+            sum(s["metrics"]["opens"] for s in report["stages"])
+            <= (4 if selection == "all" else 15)
+        )
+        need(
+            sum(s["metrics"]["reads"] for s in report["stages"])
+            <= (12 if selection == "all" else 42)
+        )
     need(
         report["collection_result"]
         in {"pending", "success", "failure", "cancelled", "skipped", "unattested"}

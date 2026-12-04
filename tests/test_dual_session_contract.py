@@ -28,9 +28,11 @@ HISTORICAL = (
 )
 
 
-def test_optional_dual_choice_never_expands_historical_all():
+def test_optional_dual_choice_never_expands_current_all():
     assert plan("ha", DUAL) == (DUAL,)
-    assert plan("ha", "all") == HISTORICAL
+    assert plan("ha", "all") == ("open-errors", "cleanup")
+    assert DUAL not in plan("ha", "all")
+    assert all(plan("ha", name) == (name,) for name in HISTORICAL)
     with pytest.raises(ValueError):
         plan("protocol", DUAL)
 
