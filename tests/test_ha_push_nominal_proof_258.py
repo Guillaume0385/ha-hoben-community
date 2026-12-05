@@ -13,6 +13,7 @@ from scripts.ha_push_nominal_proof import (
     finish,
     parse,
     validate,
+    verdict,
 )
 
 
@@ -40,10 +41,28 @@ def test_all_four_verdicts_have_distinct_positive_evidence():
             end="deadline", elapsed_ms=300000, updates=report["updates"][:count]
         )
         assert finish(report)["outcome"] == "INCONCLUSIVE"
+        assert parse(encode(report)) == report
     assert finish(empty())["outcome"] == "NOT RUN"
     report = success()
     report["updates"][1]["applied"] = False
     assert finish(report)["outcome"] == "FAILURE"
+
+
+@pytest.mark.parametrize("recalculate", [False, True])
+def test_deadline_with_two_credited_notifications_is_contradictory(recalculate):
+    report = success()
+    report.update(end="deadline", elapsed_ms=300000)
+    if recalculate:
+        report["outcome"] = verdict(report)
+    # The collector completes as soon as both applications are witnessed.
+    # Recomputing the verdict must not turn this impossible end into valid proof.
+    with pytest.raises(InvalidProof):
+        validate(report)
+    with pytest.raises(InvalidProof):
+        parse(json.dumps(report, separators=(",", ":")))
+    with pytest.raises(InvalidProof):
+        finish(copy.deepcopy(report))
+    assert verdict(report) == "FAILURE"
 
 
 @pytest.mark.parametrize(

@@ -80,7 +80,7 @@ def verdict(report):
     if failed:
         return "FAILURE"
     if len(updates) >= 2:
-        return "SUCCESS"
+        return "SUCCESS" if report["end"] == "complete" else "FAILURE"
     return "INCONCLUSIVE" if report["end"] == "deadline" else "FAILURE"
 
 
@@ -161,6 +161,8 @@ def validate(report):
         need(report["end"] != "not_run")
         if report["end"] == "deadline":
             need(report["elapsed_ms"] == LIMITS["observation_ms"])
+            # Two credited applications terminate observation as complete.
+            need(len(updates) < 2)
         if report["end"] == "error":
             need(bool(faults))
     need(report["outcome"] == verdict(report))
