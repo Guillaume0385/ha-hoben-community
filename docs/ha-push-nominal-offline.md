@@ -73,3 +73,55 @@ replays de témoins, les invalides, les pertes/lectures supplémentaires,
 l'application manquante, les deadlines et le nettoyage. Les scénarios historiques,
 leur validateur Node, les workflows/gates et le plugin restent inchangés.
 Ce rapport dédié n'est ni une admission ni un format live. Tests réels : NOT RUN.
+
+## Préparation 3A — noyau passif, désactivé
+
+`HOBEN-258-NR-HA-MANUAL-3A` extrait les taps dans
+[PushWitnessCollector](../scripts/ha_push_nominal_witness.py), sans déplacer
+l'orchestration HA vers une entrée réelle. Ce noyau synchrone reçoit trois
+fonctions obligatoires : horloge, séquence locale courante et vérification de
+l'application. Aucun défaut vers une horloge native, fabrique de client,
+connexion, lecture, sommeil, secret, variable d'environnement ou CLI.
+À construction, la collecte est désactivée et la preuve reste `NOT RUN`.
+
+L'adaptateur synthétique conserve tous ses contrôles de fraîcheur et de transport
+remplacé, l'unique refresh, les deadlines, les vérifications d'identité HA et le
+nettoyage. Il réutilise le noyau pour les réceptions/applications. Une panne du
+témoin délègue toujours la livraison originale une fois et invalide la preuve ;
+les références de payload sont libérées après le callback, jamais sérialisées.
+Les réponses injectées sont des témoins de test, pas une authentification : un
+futur adaptateur devra les attacher aux vrais propriétaires. Le noyau n'atteste
+à lui seul ni l'initiale, ni TLS, ni la fermeture.
+
+Le schéma 1 reste strictement `execution=offline`, `boundary_proven=false`.
+`SUCCESS` exige `complete` ; `deadline` avec deux notifications créditées est
+refusé même après recalcul du verdict. La fenêtre saine complète avec zéro/une
+notification reste `INCONCLUSIVE`. Bornes 10/300/10 s et verdicts inchangés.
+Les tests de transport synthétique/HA continuent de prouver la séquence complète ;
+les tests du noyau couvrent les fonctions injectées et la non-activation.
+Le noyau et son validateur sont absents de tous les `SourceBundle`, y compris
+le bundle de campagne. Aucune entrée active ne les importe.
+
+## Raccord 3B proposé — à attribuer et revoir séparément
+
+| Frontière existante | Réemploi et travail restant en 3B |
+| --- | --- |
+| [Workflow HA](../.github/workflows/hoben-ha-manual.yml), [parent](../scripts/run_campaign.py), [worker hôte](../scripts/campaign_worker.py) | Route manuelle gardée existante ; sélection nominale à définir explicitement, aucun nouvel accès dans 3A. Préserver admission/provenance, mutex, secrets, permissions et arrêts. |
+| [Superviseur / SourceBundle](../scripts/ha_session_supervisor.py) | Bundle en lecture seule, Docker/cgroup mémoire/PID, racine readonly, logs désactivés, deadline absolue armée avant démarrage. Aucun ajout à la liste de fichiers en 3A. |
+| [Gardien PID 1](../scripts/ha_session_guard.py), [worker HA](../scripts/ha_campaign_worker.py) | Identité par pipe borné, UID non privilégié et sans capacités, rapport borné par pipe, arrêt/kill/reaping indépendants. Conserver ces frontières et vérifier le budget de démarrage/HA-stop/supervision autour des 320 s nominaux ; ne pas redémarrer le budget à l'initiale. |
+| [Création HA](../scripts/ha_session_live_worker.py) | Instance privée/temporaire et propriétaire client/coordinator existants. Le chemin historique n'active pas le push : futur adaptateur nominal distinct requis, sans modifier les scénarios historiques ni importer le harnais `ha_tests`. |
+| Propriétaires `HobenClient` / lifecycle / session V4 | Une session push, initiale corrélée et appliquée, taps locaux génération/séquence/application, aucun refresh après initiale. Vérifier fermeture session/transport/tâches et shutdown HA ; un retour de close seul ne suffit pas. |
+| [Preuves de campagne](../scripts/ha_campaign_evidence.py), [contrat parent](../scripts/campaign_runtime_contract.py), [validation Node](../.github/scripts/campaign-report.cjs) | Le format offline actuel n'est pas accepté comme rapport manuel. Prévoir projection fermée, validation indépendante, résultats/arrêts et plafonds concordants ; ne pas convertir artificiellement `boundary_proven` en preuve d'isolement. |
+
+Découpage minimal proposé au MANAGER : (1) adaptateur nominal dédié dans le worker
+isolé avec les vrais propriétaires, horloge monotone et fermeture, testé seulement
+sur transports synthétiques ; (2) projection et validation Python/Node du rapport,
+attestations du gardien/superviseur et budgets cohérents ; (3) raccord unique au
+catalogue/workflow gardé et tests des refus/annulations/NOT RUN de bout en bout.
+Ces éléments doivent être cohérents avant activation de la route. Les verrous
+d'intégrité existants devront être vérifiés sur les octets exacts ; toute mise à
+jour d'empreinte devra relever du périmètre autorisé, jamais d'un contournement.
+3B est un travail distinct, non commencé ni attribué ici. Aucune cadence serveur,
+négociation TLS ou libération de socket réelle n'est démontrée par 3A. La demande
+d'essai au propriétaire attend toute l'étape 3 prête et revue ; aucun essai réel
+ou dispatch/rerun n'est lancé par DEV.

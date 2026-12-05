@@ -6,7 +6,6 @@ unchanged and retain no payload in the report. They are removed after cleanup.
 """
 
 import asyncio
-import math
 import ssl
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -19,7 +18,8 @@ from custom_components.hoben.coordinator import (
 )
 from custom_components.hoben.session_observation import SessionObservation
 from custom_components.hoben.transport import AsyncTlsTransport
-from scripts.ha_push_nominal_proof import FINAL_KEYS, LIMITS, MAX_UPDATES, empty, finish
+from scripts.ha_push_nominal_proof import FINAL_KEYS, LIMITS, finish
+from scripts.ha_push_nominal_witness import PushWitnessCollector
 
 
 class OfflineWire:
@@ -87,7 +87,7 @@ class OfflineWire:
         self.reaped = True
 
 
-class OfflinePushCollector:
+class OfflinePushCollector(PushWitnessCollector):
     """One initial refresh, passive notifications and fixed absolute deadlines.
 
     A receipt's (generation, sequence) is the existing local owner witness,
@@ -111,95 +111,28 @@ class OfflinePushCollector:
         ):
             raise ValueError("fresh socket-blocked HA push fixture required")
         self.coordinator, self.wire = coordinator, wire
-        self.clock, self.sleep = clock, sleep
-        self.report, self.faults = empty(), set()
-        self.anchor = self.last = self.pending = self.session = None
-        self.transport = None
-        self.collecting = False
-
-    def stamp(self):
-        value = self.clock()
-        if (
-            type(value) not in (int, float)
-            or not math.isfinite(value)
-            or (self.last is not None and value < self.last)
-        ):
-            self.faults.add("clock")
-            raise ValueError("invalid synthetic clock")
-        self.last = value
-        return value
-
-    def prepare_receipt(self, generation, item):
-        """Prepare metadata only; a broken tap must still delegate delivery."""
-        if not self.collecting:
-            return None
-        if self.anchor is None:
-            self.faults.add("initial")
-            return None
-        sequence, raw, state, _tick, _instant = item
-        updates = self.report["updates"]
-        if type(sequence) is int and sequence <= len(updates):
-            return None  # A replay is not another receipt.
-        if (
-            type(sequence) is not int
-            or sequence != len(updates) + 1
-            or sequence > MAX_UPDATES
-        ):
-            self.faults.add("witness")
-            return None
-        elapsed = int((self.stamp() - self.anchor) * 1000)
-        if elapsed >= LIMITS["observation_ms"]:
-            return None
-        row = dict(
-            generation=generation, sequence=sequence, at_ms=elapsed, applied=False
+        super().__init__(
+            clock=clock,
+            current_sequence=lambda: coordinator.client._push_sequence,
+            application_matches=self.application_matches,
         )
-        return row, raw, state
+        self.sleep = sleep
+        self.session = self.transport = None
 
-    def receive(self, original, generation, item):
-        """Observe a valid owner callback; never replace parsing or delivery."""
-        try:
-            pending = self.prepare_receipt(generation, item)
-        except Exception:
-            self.faults.add("witness")
-            pending = None
-        if pending is None:
-            return original(generation, item)
-        self.pending = pending
-        try:
-            result = original(generation, item)
-            try:
-                row, _raw, _state = pending
-                if self.coordinator.client._push_sequence != row["sequence"]:
-                    self.faults.add("witness")
-                self.report["updates"].append(row)
-                if not row["applied"]:
-                    self.faults.add("application")
-            except Exception:
-                self.faults.add("witness")
-            return result
-        finally:
-            self.pending = None
-
-    def publish(self, original, data):
-        result = original(data)
-        try:
-            if self.pending is not None:
-                row, raw, state = self.pending
-                obs = self.coordinator.client.session_observation
-                row["applied"] = (
-                    type(data) is HobenCoordinatorData
-                    and self.coordinator.data is data
-                    and data.raw is raw
-                    and data.state is state
-                    and self.coordinator.client.last_snapshot is raw
-                    and obs.generation == row["generation"] == 1
-                    and obs.active
-                    and not obs.stopped
-                    and not obs.cleanup_failed
-                )
-        except Exception:
-            self.faults.add("witness")
-        return result
+    def application_matches(self, data, raw, state, generation):
+        """HA-specific identity/owner checks stay in the socket-blocked adapter."""
+        obs = self.coordinator.client.session_observation
+        return (
+            type(data) is HobenCoordinatorData
+            and self.coordinator.data is data
+            and data.raw is raw
+            and data.state is state
+            and self.coordinator.client.last_snapshot is raw
+            and obs.generation == generation == 1
+            and obs.active
+            and not obs.stopped
+            and not obs.cleanup_failed
+        )
 
     def healthy(self):
         client = self.coordinator.client
