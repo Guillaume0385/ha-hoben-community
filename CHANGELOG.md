@@ -1,5 +1,13 @@
 # Changelog
 
+## En cours — #258, préparation manuelle 3A désactivée
+
+- Extraction du collecteur passif de témoins push, avec horloge et vérifications
+  injectées, réutilisé par le harnais synthétique existant. Désactivé par défaut,
+  sans fabrique de session, entrée active ou inclusion dans les bundles manuels.
+- Contrat offline et bornes conservés ; limites et raccord minimal 3B documentés
+  dans le [guide de preuve](docs/ha-push-nominal-offline.md). Tests réels NOT RUN.
+
 ## En cours — #258, scénario HA push hors ligne
 
 - Preuve dédiée initiale V4 puis deux notifications DataUpdated reçues et
