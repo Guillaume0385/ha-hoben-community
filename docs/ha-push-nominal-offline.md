@@ -159,9 +159,11 @@ absente et témoins incohérents ne deviennent jamais une fenêtre saine.
 
 Le plafond de collecte est fixé **avant** l'initiale à `absolute_end - 10 s`.
 Après l'initiale, la fin utile est le minimum de ce plafond et de `initiale + 300 s`.
-Une notification à l'une des deux bornes est exclue. Une fenêtre écourtée par
-l'échéance absolue donne `FAILURE`, jamais `INCONCLUSIVE` ; celui-ci exige toujours
-300 s saines complètes. L'initiale reste strictement avant 10 s pour réussir.
+Une notification à l'une des deux bornes est exclue. Sans deux notifications
+créditées, une fenêtre écourtée par l'échéance absolue donne `FAILURE`, jamais
+`INCONCLUSIVE` ; celui-ci exige toujours 300 s saines complètes. Deux notifications
+valides appliquées avant la borne permettent toujours l'arrêt nominal précoce.
+L'initiale reste strictement avant 10 s pour réussir.
 Le nettoyage reçoit au plus 10 s et seulement le temps restant avant la même
 échéance absolue ; ni startup ni fermeture ne renouvellent le budget. Un dépassement
 du plafond absolu ou de fermeture invalide le résultat. Un réveil légèrement
