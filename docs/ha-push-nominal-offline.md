@@ -1,5 +1,69 @@
 # #258 — preuve HA push, exclusivement hors ligne
 
+## 3B3 — raccord manuel proposé, essai réel NOT RUN
+
+Les sections 3A/3B1/3B2 ci-dessous décrivent leurs tranches initialement inactives.
+3B3 raccorde uniquement le choix individuel `ha-push-nominal` du workflow HA
+existant, sur experimental et tentative 1. Catalogue historique, `all` et runtime
+du plugin restent inchangés. Le [guide opérateur](manual-test-campaign-guide.md#scénario-ha-nominal-258)
+décrit le lancement après revue/fusion et autorisation distincte. DEV ne lance
+aucun essai, dispatch ou rerun.
+
+Le parent [fixe](../scripts/ha_push_nominal_route.py) lit le contexte natif et le
+résultat de construction du même checkout propre, sans ID d'image fourni par le
+candidat. Recette digestée et dépendances restent inchangées. Le
+[profil](../scripts/ha_push_runtime_profile.py) compare avant démarrage les
+couches de base et l'environnement effectif de l'image construite et du conteneur.
+`Env: []` signifie aucune injection, et non un environnement effectif vide.
+Les trois variables publiques normatives sont contrôlées par empreinte exacte
+issue du config OCI linux/amd64, vérifié depuis le digest du Dockerfile ; toute
+addition, omission, duplication ou substitution est refusée. Seul le profil
+fermé vérifié est projeté, jamais les valeurs ni les dumps d'inspection.
+
+Le [superviseur](../scripts/ha_push_nominal_supervisor.py) observe configuration,
+mounts du bundle possédé, appartenance du PID au cgroup et compteurs noyau.
+Le [gardien](../scripts/ha_push_nominal_guard.py) mesure cgroup, propriétés `/proc`
+du processus réellement lancé, canaux privés, retour et attente. Les capacités
+SETUID/SETGID/KILL restent celles du confinement existant ; aucun SYS_PTRACE ajouté.
+Le worker ne reçoit l'identité qu'après vérification effective UID/GID/capacités,
+NoNewPrivs, argv et environnement minimal ; aucune identité par env/argv/disque.
+L'origine CLOCK_MONOTONIC est comparée sur un canal privé avant transmission de
+l'identité, avec offsets de namespace nuls et même boot noyau. Ces identifiants
+privés ne sont pas projetés. `/proc`/cgroup non observables, origine inconnue,
+inspection ou reçu manquant : refus, sans reconstruction depuis le candidat.
+
+Le [wrapper](../scripts/ha_push_nominal_worker.py) crée une HA privée neuve et les
+vrais propriétaires push ; il relève les instants entiers en millisecondes aux
+événements, sans déduire une date des durées tronquées. Les limites restent
+360 s depuis l'armement du superviseur, collecte jusqu'à hard−40 s, cleanup 10 s
+et hard−30 s, arrêt HA 10 s et hard−20 s, puis terminaison/reaping. Aucun budget
+renouvelé à l'initiale ou après cleanup. Asyncio reste coopératif ; gardien et
+superviseur vérifient indépendamment processus/namespace et nettoyage.
+
+La réserve externe existante de 20 s est découpée sur la même échéance hard :
+reçu attendu avant hard−15 s, acquittement/arrêt nominal avant hard−12 s,
+arrêt coopératif de secours avant hard−10 s (au plus 2 s d'attente), SIGKILL
+avant hard−8 s, constat indépendant arrêt/PID nul avant hard−6 s, suppression
+forcée avec volumes avant hard−3 s, puis recherche par ID exigeant l'absence
+avant hard. Chaque appel moteur est borné par sa sous-échéance ; aucune attente
+ne consomme la réserve de la phase suivante. Ces bornes ne réarment pas les
+budgets précédents. Le fallback ne publie jamais SUCCESS ; moteur indisponible,
+arrêt non attesté ou conteneur encore présent après DELETE restent refusés.
+
+Les témoins expurgés sont transférés séparément du rapport ; seul le job result
+ajoute les résultats natifs finaux des jobs. Python construit/valide le rapport,
+puis Node le vérifie indépendamment contre les entrées propriétaires et le
+contexte natif, sans prendre ses sources du candidat Python. Le schéma conserve
+`execution=passive` et la sous-preuve locale `execution=offline` : aucune promotion
+par drapeau. Un JSON hors de cette voie native ne prouve aucune autorisation ni
+origine des sources. Les formats historiques restent refusants pour ce rapport.
+
+La vérification locale Cloud peut ne pas exposer le cgroup hôte ou les namespaces
+de temps ; le collecteur refuse alors avant de transmettre l'identité. Le test
+noyau dédié ne donne jamais une réussite de substitution. Les tests des vrais
+propriétaires HA utilisent des streams synthétiques ; ni négociation TLS réelle,
+cadence serveur ni validation sur HA installé n'en sont déduites.
+
 Cette tranche implémente `HOBEN-258-NR-HA-PUSH-001`. Le collecteur de fixtures
 [OfflinePushCollector](../ha_tests/ha_push_nominal_collector.py) utilise le vrai
 `AsyncTlsTransport`, `HobenClient` et coordinateur en mode push. Seule la couche

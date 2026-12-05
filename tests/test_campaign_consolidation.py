@@ -131,7 +131,12 @@ def test_current_workflow_from_admission_to_fresh_runner_report(
         "GITHUB_STEP_SUMMARY": str(collector / "summary"),
     }
     exports = next(s for s in w["jobs"]["collect"]["steps"] if s.get("id") == "exports")
-    assert exports["if"] == "always()" and command(exports, env).returncode == 0
+    assert exports["if"] == (
+        "always() && inputs.scenario != 'ha-push-nominal'"
+        if campaign == "ha"
+        else "always()"
+    )
+    assert command(exports, env).returncode == 0
     encoded = (collector / "output").read_text().removeprefix("report_b64=").strip()
     env.update(
         RUNNER_TEMP=str(publisher),

@@ -18,6 +18,7 @@ name: Vérification réelle Home Assistant
         - availability
         - all
         - dual-session-observation
+        - ha-push-nominal
 permissions: {}
 concurrency:
   group: hoben-read-only-observation
@@ -43,20 +44,24 @@ jobs:
         REQUEST_ACTOR: ${{ github.actor }}
         REQUEST_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         REQUEST_REF: ${{ github.ref }}
+        REQUEST_RUN_ATTEMPT: ${{ github.run_attempt }}
+        REQUEST_SHA: ${{ github.sha }}
+        REQUEST_WORKFLOW_SHA: ${{ github.workflow_sha }}
       run: |
         node <<'NODE'
         const fs = require('node:fs');
         const catalogs = {
           protocol: ['tls-only', 'session-open', 'read-v4-state', 'h1h2', 'session-300', 'session-reconnect', 'all'],
-          ha: ['hoben-live', 'open-errors', 'refresh-v4', 'session-reuse', 'session-reconnect', 'cleanup', 'availability', 'all', 'dual-session-observation'],
+          ha: ['hoben-live', 'open-errors', 'refresh-v4', 'session-reuse', 'session-reconnect', 'cleanup', 'availability', 'all', 'dual-session-observation', 'ha-push-nominal'],
         };
         const choices = Object.hasOwn(catalogs, process.env.CAMPAIGN) ? catalogs[process.env.CAMPAIGN] : [];
-        let scenario;
+        let scenario, closedNominalInput = false;
         try {
           const file = process.env.GITHUB_EVENT_PATH;
           if (fs.statSync(file).size <= 256 * 1024) {
             const event = JSON.parse(fs.readFileSync(file, 'utf8'));
             scenario = event && event.inputs && event.inputs.scenario;
+            closedNominalInput = event && event.inputs && Object.keys(event.inputs).join() === 'scenario';
           }
         } catch {
           // Missing/malformed event metadata never grants admission.
@@ -67,7 +72,12 @@ jobs:
           process.env.REQUEST_ACTOR === 'Guillaume0385' &&
           process.env.REQUEST_TRIGGERING_ACTOR === 'Guillaume0385' &&
           ['refs/heads/experimental', 'refs/heads/main'].includes(process.env.REQUEST_REF) &&
-          choices.includes(scenario);
+          choices.includes(scenario) &&
+          (scenario !== 'ha-push-nominal' || (closedNominalInput &&
+            process.env.REQUEST_REF === 'refs/heads/experimental' &&
+            process.env.REQUEST_RUN_ATTEMPT === '1' &&
+            /^[a-f0-9]{40}$/.test(process.env.REQUEST_SHA || '') &&
+            process.env.REQUEST_WORKFLOW_SHA === process.env.REQUEST_SHA));
         try {
           // Only the closed implemented catalog can reach the protected collector.
           fs.appendFileSync(process.env.GITHUB_OUTPUT,
@@ -111,16 +121,28 @@ jobs:
         --host=unix:///var/run/docker.sock build --secret id=proxy_ca,src=/etc/ssl/certs/ca-certificates.crt
         --iidfile "$RUNNER_TEMP/hoben-ha-runtime.id" scripts/ha_session_runtime
     - id: capture
+      if: inputs.scenario != 'ha-push-nominal'
       name: Collecte bornée — aucune sortie privée
       env:
         HOBEN_USER_GUID: ${{ secrets.HOBEN_USER_GUID }}
       run: python -I scripts/run_campaign.py ha
+    - id: capture-push
+      if: inputs.scenario == 'ha-push-nominal'
+      name: HA nominal push — une seule session, aucune sortie privée
+      env:
+        HOBEN_USER_GUID: ${{ secrets.HOBEN_USER_GUID }}
+      run: python -I scripts/ha_push_nominal_route.py collect
     - id: exports
-      if: always()
+      if: always() && inputs.scenario != 'ha-push-nominal'
       name: Valider la projection fermée avant transfert
       run: node .github/scripts/campaign-report.cjs prepare
+    - id: exports-push
+      if: always() && inputs.scenario == 'ha-push-nominal'
+      name: Expurger les témoins propriétaires avant transfert
+      run: python -I scripts/ha_push_nominal_route.py prepare
     outputs:
       report_b64: ${{ steps.exports.outputs.report_b64 }}
+      owners_b64: ${{ steps.exports-push.outputs.owners_b64 }}
   result:
     needs:
     - admission
@@ -141,7 +163,7 @@ jobs:
         const fs = require('node:fs');
         const catalogs = {
           protocol: ['tls-only', 'session-open', 'read-v4-state', 'h1h2', 'session-300', 'session-reconnect', 'all'],
-          ha: ['hoben-live', 'open-errors', 'refresh-v4', 'session-reuse', 'session-reconnect', 'cleanup', 'availability', 'all', 'dual-session-observation'],
+          ha: ['hoben-live', 'open-errors', 'refresh-v4', 'session-reuse', 'session-reconnect', 'cleanup', 'availability', 'all', 'dual-session-observation', 'ha-push-nominal'],
         };
         const choices = Object.hasOwn(catalogs, process.env.CAMPAIGN) ? catalogs[process.env.CAMPAIGN] : [];
         let scenario;
@@ -188,16 +210,36 @@ jobs:
         ref: ${{ github.sha }}
         persist-credentials: false
     - id: public
-      if: needs.admission.result == 'success' && needs.admission.outputs.admitted == 'true'
+      if: needs.admission.result == 'success' && needs.admission.outputs.admitted == 'true' && inputs.scenario != 'ha-push-nominal'
       name: Validation indépendante et résultat par scénario
       env:
         PUBLIC_REPORT_B64: ${{ needs.collect.outputs.report_b64 }}
         COLLECT_RESULT: ${{ needs.collect.result }}
       run: node .github/scripts/campaign-report.cjs publish
+    - id: public-push
+      if: needs.admission.result == 'success' && needs.admission.outputs.admitted == 'true' && inputs.scenario == 'ha-push-nominal'
+      name: Résultats natifs finaux et double validation nominale
+      env:
+        OWNERS_B64: ${{ needs.collect.outputs.owners_b64 }}
+        ADMISSION_RESULT: ${{ needs.admission.result }}
+        COLLECT_RESULT: ${{ needs.collect.result }}
+      run: |
+        python -I scripts/ha_push_nominal_route.py publish || {
+          printf '## HA nominal push — FAILURE\n\nPreuve obligatoire absente ou refusée.\n' >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+        }
+        node .github/scripts/ha-push-manual-route.cjs publish
     - if: always() && steps.public.outputs.report == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ha-campaign-${{ github.sha }}-${{ github.run_id }}-a${{ github.run_attempt }}
         path: ${{ runner.temp }}/hoben-campaign-published/report.json
+        if-no-files-found: error
+        retention-days: 7
+    - if: always() && steps.public-push.outputs.report == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ha-push-nominal-${{ github.sha }}-${{ github.run_id }}-a${{ github.run_attempt }}
+        path: ${{ runner.temp }}/hoben-push-published/report.json
         if-no-files-found: error
         retention-days: 7

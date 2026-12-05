@@ -324,6 +324,10 @@ def run(case, limits, deadline_ns):
 
 
 def main():
+    if sys.argv[1:] == ["ha-push-nominal"]:
+        from scripts.ha_push_nominal_guard import main as nominal_main
+
+        return nominal_main()
     signal.signal(signal.SIGUSR1, stop)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGUSR2, release)

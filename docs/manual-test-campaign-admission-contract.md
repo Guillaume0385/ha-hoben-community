@@ -2,6 +2,13 @@
 
 ## Contrat courant — HOBEN-126-CAMPAIGNS-016-017
 
+Le seul ajout individuel #258 `ha-push-nominal` utilise la même voie protégée,
+avec ref experimental, tentative 1 et SHA natif/workflow concordants. Son raccord
+et ses producteurs distincts sont décrits dans le [guide nominal](ha-push-nominal-offline.md).
+Les règles et résultats historiques, notamment main/reruns et `all`, restent
+inchangés ; le modèle strict 003 ci-dessous n'est pas restauré. Aucune permission,
+approbation ou politique d'environnement n'est modifiée. Essai réel DEV : NOT RUN.
+
 Les deux workflows ont trois jobs admission → collect → result. Le
 [contrat runtime](manual-test-campaign-runtime.md) détaille les scénarios,
 les budgets explicites arbitrés le 27/10/2026, les rapports et leurs limites.

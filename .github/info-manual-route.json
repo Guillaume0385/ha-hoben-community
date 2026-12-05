@@ -15,9 +15,9 @@
   },
   "files": {
     ".github/workflows/hoben-manual.yml": "3ee39a1bc836014b1999a360c764c8a421bf0a6a0f437d12b48195e3cfbc1001",
-    ".github/workflows/hoben-ha-manual.yml": "f8548c9283804770af7d04debe30b4c80d55d346f0013fbea61f5131f1adc311",
+    ".github/workflows/hoben-ha-manual.yml": "f33e3d52e586132cbd382f413157ae3940d6f509150471d65d8bfb596db82e32",
     ".github/scripts/manual-hoben-gate.cjs": "0e3cc82c39d61eccf700f1fff3b5b2f8f8b2821f8421d273e458a8338b7ee887",
-    ".github/scripts/info-manual-route.cjs": "dbcaa5990f1085b8fab844915e532b15c251f502b8c4beade818e01fdcde5a0f",
+    ".github/scripts/info-manual-route.cjs": "b4583431197aae489cf3adad71fd59d7ec01ebe3a5100474d2cfcdeb5eff2ce5",
     ".github/scripts/info-manual-report.cjs": "95c56b7313676a9fd71e39db7ba1777d33f0065540e099e48d478c37923534cb",
     ".github/scripts/info-manual-live-report.cjs": "777918fde20ec9f41a4fe89ead6828fd7998eab896b73ebe5df1daf54ef75418",
     ".github/scripts/experimental-report-file.cjs": "1eabef68b64d1db4f2beaf2bd825c361e97332921ca33bfdb976ea9429e4babd",

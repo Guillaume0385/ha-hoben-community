@@ -1,8 +1,8 @@
-"""Inactive conditional report contract; no admission, I/O or producer wiring.
+"""Conditional report contract; no admission or I/O in this module.
 
 sources MUST come independently from the native job, host supervisor and PID 1,
 never from the candidate report or the child. Validation authenticates none of
-those inputs. Until 3B3 connects their actual owners, no manual run is admitted.
+those inputs. The dedicated 3B3 route supplies their actual owners separately.
 Digests below bind canonical bytes only; they are not signatures or trust roots.
 """
 
@@ -28,7 +28,11 @@ CONFIG = {
     "cap_add": ["SETUID", "SETGID", "KILL"],
     "security": ["no-new-privileges"],
     "log_driver": "none",
-    "environment": [],
+    "environment": {
+        "injected": False,
+        "profile": "python-3.14-slim-35caba83-linux-amd64",
+        "effective_matches_image": True,
+    },
     "mounts": [
         {"type": "bind", "target": "/source", "readonly": True},
         {"type": "volume", "target": "/run/hoben", "readonly": False},
@@ -227,7 +231,7 @@ def build(claim, sources):
     """Project only independently supplied facts, conditionally on their origin.
 
     A missing post-start source is refused. A pre-execution refusal is NOT RUN.
-    No active producer calls this function; it does not acquire/verify authority.
+    It does not acquire/verify authority; the native route owns that boundary.
     """
     try:
         return _build(claim, sources)
