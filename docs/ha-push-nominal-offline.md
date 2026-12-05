@@ -196,3 +196,82 @@ indépendantes. Aucun booléen offline ne peut remplacer ces attestations.
 **3B3** raccordera séparément la route manuelle gardée et ses tests de bout en bout
 hors ligne, après revue. Aucun worker, bundle, catalogue, workflow, protection,
 scénario historique ou runtime du plugin n'est modifié par 3B1. Aucun essai réel.
+
+## 3B2 — contrat conditionnel passif, sans producteur raccordé
+
+[Python](../scripts/ha_push_manual_report.py) et
+[Node](../.github/scripts/ha-push-manual-report.cjs) implémentent séparément
+`build(claim, sources)`, `validate(report, sources)`, `encode(report, sources)` et
+`parse(report_text, sources_text)`. Aucun I/O, accès GitHub, lecture d'environnement,
+CLI, admission ou import par une route active. `sources` contient trois entrées
+**indépendantes du candidat** : `native`, `supervisor`, `guardian`. Les données du
+rapport/enfant ne doivent jamais être utilisées pour fabriquer ce second argument.
+Ces fonctions vérifient la forme et la concordance conditionnelle ; elles
+**n'authentifient pas l'origine de sources JSON** et ne constituent pas un gate.
+Un verdict golden `SUCCESS` ne prouve aucune exécution ou autorisation réelle.
+
+Le rapport conserve `execution=passive` ; sa preuve locale garde
+`execution=offline`, `boundary_proven=false`, sans la renommer « live ».
+Le contexte public est limité au dépôt/acteur/ref attendus et aux SHA/run GitHub.
+Aucun identifiant Hoben, conteneur/PID, URL de session, valeur domestique, payload,
+chemin privé ou erreur libre. JSON canonique trié, sans clés dupliquées, nombres
+entiers sûrs uniquement ; rapport et sources ≤16 Kio chacun, claim et reçu privé
+≤8 Kio, au plus 64 notifications. Clés/valeurs supplémentaires ou coercibles refusées.
+
+Le claim fermé contient le résultat logique 3B1 et ses instants monotones : début
+adaptateur, initiale (nullable si absente), fin observation, fin cleanup et fin
+arrêt HA. Les durées doivent correspondre exactement aux champs locaux bornés ;
+on ne reconstruit pas ces instants depuis un compteur tronqué. Le gardien lie les
+octets canoniques du claim par SHA-256. Le superviseur lie ceux du reçu fermé
+`{schema:1, profile:ha-push-nominal, claim, guardian}`. **Ces empreintes sont des
+sommes de contrôle, pas des signatures, une admission ou une nouvelle primitive
+de confiance.** Tous les contenus sont validés/expurgés avant cette liaison.
+
+| Source à fournir par son propriétaire en 3B3 | Faits disponibles et lien exigé ; refus actuel |
+| --- | --- |
+| Contexte natif du workflow protégé / parent `run_campaign.context` | L'acteur/événement/ref/SHA/run sont déjà vérifiés dans la voie courante. Le futur consommateur doit fournir le contexte GitHub réel, le résultat d'admission et du job protégé, SHA de workflow égal au checkout, environnement effectif `hoben-live`, et vérifier la route revue/protections/approbations. Un champ enfant ou le seul nom d'environnement n'atteste rien. Aucun fournisseur natif n'est connecté ici : absent → NOT RUN avant exécution, refus si un candidat prétend avoir exécuté. |
+| Superviseur `verified_config`, propriétaire de `SourceBundle`, Engine Docker | Projection de l'inspection effective, image construite attendue, source SHA liée au contexte, mounts correspondant au bundle réellement possédé, configuration/cgroup/UID namespace, timer armé avant démarrage, puis arrêt avec PID nul et suppression attestée. Les chemins privés restent hors rapport. Ne jamais déduire cette projection d'un JSON enfant ou d'un simple succès de close. L'horloge fournit l'armement et la deadline originaux ; aucune nouvelle origine à l'initiale. |
+| Gardien PID 1 `metrics`, `Popen`, `identity_pipe`, selectors/wait | Cgroup effectif et événements OOM/PID, lancement fixé/non privilégié, FD d'identité borné/fermé, octets du rapport, retour/attente du vrai processus. Le contrôle UID/GID/CapEff/NoNewPrivs devra provenir du gardien et de `/proc` du processus possédé, pas de son auto-déclaration. Cette projection supplémentaire n'est pas produite par le gardien courant ; absence → refus. Le gardien ne prétend pas prouver seul les descendants échappés : PID namespace arrêté/supprimé reste une preuve du superviseur. |
+| Worker HA privé / adaptateur 3B1 | Source exacte revue et chargée depuis le bundle vérifié, instance HA neuve dans tmpfs privé, horloge native commune, timestamps explicites et publication après arrêt HA. L'adaptateur courant n'exporte pas tous ces instants : ils devront être capturés explicitement, jamais inférés de `startup_ms/elapsed_ms` tronqués. Le profil réservé `/source/scripts/ha_push_nominal_worker.py` n'existe pas dans cette tranche ; son nom seul n'est pas une preuve de code/isolement. Sans ce producteur et les observations externes, pas de résultat manuel admis. |
+
+Le profil de configuration fermé reprend les contraintes effectives de la voie
+isolée existante : mémoire 1 Gio, pas de swap, 128 PID, rootfs et source readonly,
+namespace privé, privilèges/capacités réduits, logs désactivés, environnement vide
+au niveau conteneur, tmpfs 32 Mio et identité uniquement par pipe. Le profil de
+worker réservé attend le Python du runtime épinglé, des argv fixes et seulement
+les noms des FD/deadline/PATH autorisés, jamais leurs identifiants ou contenus.
+Le mode/rôle déclaré ne remplace aucune inspection, provenance de code ou source
+indépendante. Aucun profil n'est ajouté au gardien ou au catalogue courant.
+
+`budget(arm_ms, deadline_ms)` utilise des instants absolus en millisecondes dans
+le même domaine monotone, pas `now + durée`. Plafond de processus existant 360 s,
+éventuellement réduit par son parent, jamais augmenté. Fin worker/arrêt HA à
+`deadline −20 s` (réserve gardien existante), fin adaptateur à `deadline −30 s`,
+fin de collecte à `deadline −40 s`. Les 10 s d'arrêt HA sont un plafond de conception
+passif à raccorder, pas une durée mesurée ; elles s'ajoutent aux 10 s de cleanup
+3B1 et aux 20 s de terminaison/reaping. Cleanup et arrêt HA doivent aussi respecter
+leur plafond relatif de 10 s, sans renouveler la borne absolue. Les timestamps de
+lancement/réception/sortie et d'arrêt/suppression doivent être ordonnés et liés au
+même armement/contexte ; reçu d'une autre exécution ou budget réarmé → refus.
+Les reçus du gardien/superviseur lient seulement SHA/run/tentative, connus avant
+le lancement. Les résultats des jobs restent dans la source native finale ; ils
+ne sont pas demandés à un reçu produit avant la fin du job. Le domaine monotone
+commun doit être établi par les producteurs ; une origine inconnue n'autorise
+aucun décalage ou réarmement artificiel.
+
+Sans admission/exécution admissible : `NOT RUN`, sans faits positifs fabriqués.
+Après démarrage, un producteur/attestation obligatoire absent ou incohérent est
+refusé. Un défaut mesuré produit `FAILURE`, même si le résultat local prétend
+SUCCESS ; aucun drapeau ne le promeut. `INCONCLUSIVE` exige la vraie fenêtre locale
+saine complète et toutes les fermetures/attentes/suppressions dans les budgets.
+`SUCCESS` exige les deux applications locales et toutes les preuves concordantes
+fournies indépendamment. Les anciens validateurs manuels refusent ce format,
+y compris si `execution` est forgé en live.
+
+3B3 devra raccorder ces producteurs et leurs canaux propriétaires, figer/vérifier
+le code et la route native, exporter les faits réellement disponibles, puis
+tester les refus/arrêts de bout en bout. Si un fait reste indisponible, refuser
+sans fabriquer d'attestation ni modifier de protection pour continuer. Les
+modules et le profil restent absents des bundles/entrées actuels ; aucun nouveau
+worker, all, workflow, permission ou comportement du plugin n'est activé ici.
+Essai réel : NOT RUN. 3B3 n'est ni commencé ni attribué par DEV.

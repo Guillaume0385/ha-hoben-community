@@ -1,5 +1,15 @@
 # Changelog
 
+## En cours — #258, contrat passif de rapport 3B2
+
+- Contrat Python/Node indépendant, fermé et borné, avec sources natives,
+  superviseur et gardien séparées du rapport enfant. Budgets ancrés à l'échéance
+  déjà armée, réserves cleanup/arrêt HA/reaping et verdicts conditionnels vérifiés.
+- Aucun producteur raccordé, aucune admission créée ni promotion d'une preuve
+  offline ; sources obligatoires manquantes refusées. Interfaces restant à
+  raccorder en 3B3 dans le [guide](docs/ha-push-nominal-offline.md).
+  Workflows, runtime et scénarios historiques inchangés ; tests réels NOT RUN.
+
 ## En cours — #258, adaptateur isolé 3B1
 
 - Adaptateur HA push dédié, sans entrée active, réutilisant les témoins 3A
