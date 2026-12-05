@@ -40,6 +40,16 @@ et hard−30 s, arrêt HA 10 s et hard−20 s, puis terminaison/reaping. Aucun b
 renouvelé à l'initiale ou après cleanup. Asyncio reste coopératif ; gardien et
 superviseur vérifient indépendamment processus/namespace et nettoyage.
 
+La réserve externe existante de 20 s est découpée sur la même échéance hard :
+reçu attendu avant hard−15 s, acquittement/arrêt nominal avant hard−12 s,
+arrêt coopératif de secours avant hard−10 s (au plus 2 s d'attente), SIGKILL
+avant hard−8 s, constat indépendant arrêt/PID nul avant hard−6 s, suppression
+forcée avec volumes avant hard−3 s, puis recherche par ID exigeant l'absence
+avant hard. Chaque appel moteur est borné par sa sous-échéance ; aucune attente
+ne consomme la réserve de la phase suivante. Ces bornes ne réarment pas les
+budgets précédents. Le fallback ne publie jamais SUCCESS ; moteur indisponible,
+arrêt non attesté ou conteneur encore présent après DELETE restent refusés.
+
 Les témoins expurgés sont transférés séparément du rapport ; seul le job result
 ajoute les résultats natifs finaux des jobs. Python construit/valide le rapport,
 puis Node le vérifie indépendamment contre les entrées propriétaires et le

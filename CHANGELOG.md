@@ -9,6 +9,10 @@
   l'image et de l'environnement avant démarrage, origine monotone et budgets
   sans réarmement, fermeture et reaping requis. Absence de preuve après démarrage
   refusée sans inventer NOT RUN ; projection publique doublement validée.
+- Réserve externe de 20 s subdivisée sans réarmement : arrêt forcé, constat
+  PID nul, suppression du conteneur/volume et absence vérifiée par ID restent
+  tentés même sans arrêt coopératif ; preuve manquante ou moteur indisponible
+  refusés, sans succès de substitution.
 - Vérifications exclusivement hors ligne. [Procédure et limites](docs/manual-test-campaign-guide.md#scénario-ha-nominal-258).
   Aucun essai réel, dispatch ou rerun exécuté par DEV.
 

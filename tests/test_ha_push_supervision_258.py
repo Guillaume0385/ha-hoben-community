@@ -135,6 +135,108 @@ class Engine:
         self.ms += 1000
 
 
+class UncooperativeEngine(Engine):
+    """Advancing engine time; neither cooperative signal stops PID 1."""
+
+    def __init__(self, fault=None, latency=0.2):
+        super().__init__({"Id": "sha256:" + "b" * 64, "Config": {"Env": []}})
+        self.cleanup_fault = fault
+        self.latency = latency
+        self.terminating = False
+        self.timeline = []
+        self.volume_removed = self.offline = False
+
+    def request(self, method, path, body=None, **kwargs):
+        self.timeline.append((method, path, self.ms, kwargs["timeout"]))
+        self.terminating |= "/kill?signal=" in path
+        self.ms += int(
+            min(kwargs["timeout"], self.latency if self.terminating else 0.02) * 1000
+        )
+        if self.offline:
+            self.calls.append((method, path))
+            raise Unavailable()
+        if "/kill?signal=" in path:
+            self.calls.append((method, path))
+            if self.cleanup_fault == "engine":
+                self.offline = True
+                raise Unavailable()
+            if path.endswith("SIGKILL"):
+                self.stopped = True
+            return None
+        if self.cleanup_fault == "missing" and path.endswith("receipt.json"):
+            self.calls.append((method, path))
+            raise Unavailable("http_404")
+        before = self.ms
+        value = super().request(method, path, body, **kwargs)
+        self.ms = max(before, self.ms)
+        if method == "DELETE":
+            self.volume_removed = path.endswith("?force=true&v=true")
+            if self.cleanup_fault == "retained":
+                self.deleted = False
+            if self.cleanup_fault == "delete-response":
+                raise Unavailable()
+        if path.endswith("/start") and self.cleanup_fault == "start-response":
+            raise Unavailable()
+        return value
+
+
+@pytest.mark.parametrize(
+    "fault", [None, "missing", "start-response", "delete-response"]
+)
+@pytest.mark.parametrize("latency", [0.2, 2])
+def test_uncooperative_stop_reserves_forced_removal_and_id_confirmation(
+    fault, latency, tmp_path, monkeypatch
+):
+    engine = UncooperativeEngine(fault, latency)
+    # This regression isolates termination, not the separately tested profile.
+    monkeypatch.setattr(
+        parent, "configuration", lambda *_: copy.deepcopy(parent.CONFIG)
+    )
+    with pytest.raises((ValueError, Unavailable)):
+        run(engine, kernel(tmp_path / "kernel"), monkeypatch)
+    end = engine.context["deadline_ms"]
+    assert end - engine.context["arm_ms"] == 360000
+    kills = [
+        (p, at, timeout) for _, p, at, timeout in engine.timeline if "SIGKILL" in p
+    ]
+    assert len(kills) == 1
+    assert kills[0][1] + kills[0][2] * 1000 < end - 6000
+    signals = [p.rsplit("=", 1)[-1] for _, p in engine.calls if "/kill?signal=" in p]
+    assert signals == (
+        ["SIGUSR1", "SIGKILL"]
+        if fault in {"missing", "start-response"}
+        else ["SIGUSR2", "SIGUSR1", "SIGKILL"]
+    )
+    assert engine.stopped and engine.deleted and engine.volume_removed
+    removed = next(i for i, (m, _) in enumerate(engine.calls) if m == "DELETE")
+    identifier_path = "/containers/" + "c" * 64
+    assert engine.calls[removed] == ("DELETE", identifier_path + "?force=true&v=true")
+    assert engine.calls[removed - 1] == ("GET", identifier_path + "/json")
+    assert engine.calls[removed + 1 :] == [("GET", identifier_path + "/json")]
+    assert engine.ms < end
+    assert all(at + timeout * 1000 <= end for _, _, at, timeout in engine.timeline)
+
+
+@pytest.mark.parametrize("fault", ["engine", "retained"])
+def test_uncertain_external_cleanup_is_refused_without_positive_receipt(
+    fault, tmp_path, monkeypatch
+):
+    engine = UncooperativeEngine(fault)
+    monkeypatch.setattr(
+        parent, "configuration", lambda *_: copy.deepcopy(parent.CONFIG)
+    )
+    with pytest.raises((ValueError, Unavailable)):
+        run(engine, kernel(tmp_path / "kernel"), monkeypatch)
+    assert engine.started
+    assert any("SIGKILL" in p for _, p in engine.calls)
+    assert any(
+        m == "DELETE" and p.endswith("?force=true&v=true") for m, p in engine.calls
+    )
+    assert engine.calls[-1] == ("GET", "/containers/" + "c" * 64 + "/json")
+    assert not engine.deleted
+    assert engine.ms < engine.context["deadline_ms"]
+
+
 def kernel(folder):
     folder.mkdir()
     for name, value in {

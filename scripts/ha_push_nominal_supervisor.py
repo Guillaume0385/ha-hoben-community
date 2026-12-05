@@ -203,6 +203,62 @@ def container_config(image_id, bundle):
     }
 
 
+def phase_engine(engine, until, clock):
+    """Narrow the original deadline; a blocking call cannot spend the next phase."""
+    return DeadlineEngine(engine, until / 1000, lambda: clock() / 1000)
+
+
+def wait_stopped(engine, identifier, until, clock, sleep):
+    bounded = phase_engine(engine, until, clock)
+    while clock() < until:
+        current = bounded.request("GET", "/containers/" + identifier + "/json")
+        state = current["State"]
+        need(current["Id"] == identifier)
+        need(type(state["Running"]) is bool and type(state["Pid"]) is int)
+        if state["Running"] is False and state["Pid"] == 0:
+            need(clock() < until)
+            return current
+        sleep(min(0.02, max(0, (until - clock()) / 1000)))
+    raise Unavailable()
+
+
+def force_stop(engine, identifier, end, clock, sleep):
+    """Use only the existing reserve, leaving time for kill, delete and proof."""
+    path = "/containers/" + identifier
+    try:
+        phase_engine(engine, end - 10000, clock).request(
+            "POST", path + "/kill?signal=SIGUSR1"
+        )
+        return wait_stopped(
+            engine, identifier, min(end - 10000, clock() + 2000), clock, sleep
+        )
+    except Exception:
+        # Even a lost cooperative response must not suppress the forced attempt.
+        try:
+            phase_engine(engine, end - 8000, clock).request(
+                "POST", path + "/kill?signal=SIGKILL"
+            )
+        except Exception:
+            pass  # Independently inspect even if the signal response was lost.
+        return wait_stopped(engine, identifier, end - 6000, clock, sleep)
+
+
+def remove_container(engine, identifier, end, clock):
+    path = "/containers/" + identifier
+    try:
+        phase_engine(engine, end - 3000, clock).request(
+            "DELETE", path + "?force=true&v=true"
+        )
+    finally:
+        # Independent lookup by the observed immutable ID, also on exceptions.
+        try:
+            engine.request("GET", path + "/json")
+        except Unavailable as error:
+            need(str(error) == "http_404" and clock() < end)
+        else:
+            raise Unavailable()
+
+
 def supervise(
     image_id,
     binding,
@@ -239,14 +295,15 @@ def supervise(
     name = "hoben-push-" + uuid.uuid4().hex
     bundle = NominalBundle()
     created = attempted = False
+    identifier = stopped = None
     result = None
     try:
         config = container_config(image_id, bundle)
         created = True  # clean up even if create's response is lost
         engine.request("POST", "/containers/create?name=" + name, config)
         current = engine.request("GET", "/containers/" + name + "/json")
+        hex_value(current["Id"], 64)
         identifier = current["Id"]
-        hex_value(identifier, 64)
         observed_config = configuration(current, config, image, image_id, bundle)
         need(same(observed_config, CONFIG))
         if cancelled():
@@ -299,35 +356,24 @@ def supervise(
         )
         engine.feed(name, identity)
         carrier = None
-        while clock() < end - 10000 and not cancelled():
-            carrier = archive_read(engine, name, "receipt.json", 8192)
+        receipt_engine = phase_engine(engine, end - 15000, clock)
+        while clock() < end - 15000 and not cancelled():
+            carrier = archive_read(receipt_engine, name, "receipt.json", 8192)
             if carrier is not None:
                 break
             sleep(0.02)
         need(carrier is not None and set(carrier) == {"receipt", "clock_base"})
+        need(clock() < end - 15000)
         need(same(carrier["clock_base"], ready["clock_base"]))
         receipt = carrier["receipt"]
         need(set(receipt) == {"schema", "profile", "claim", "guardian"})
         kernel = cgroup_facts(owner)  # guardian holds the owned cgroup until ACK
-        engine.request("POST", "/containers/" + name + "/kill?signal=SIGUSR2")
-        while clock() < end - 1000:
-            current = engine.request("GET", "/containers/" + name + "/json")
-            if current["State"]["Running"] is False and current["State"]["Pid"] == 0:
-                break
-            sleep(0.02)
-        need(current["Id"] == identifier and current["State"]["Running"] is False)
-        need(type(current["State"]["Pid"]) is int and current["State"]["Pid"] == 0)
+        phase_engine(engine, end - 12000, clock).request(
+            "POST", "/containers/" + identifier + "/kill?signal=SIGUSR2"
+        )
+        current = wait_stopped(engine, identifier, end - 12000, clock, sleep)
         need(type(current["State"]["OOMKilled"]) is bool)
         stopped = clock()
-        engine.request("DELETE", "/containers/" + name + "?force=true&v=true")
-        try:
-            engine.request("GET", "/containers/" + identifier + "/json")
-        except Unavailable as error:
-            need(str(error) == "http_404")
-        else:
-            need(False)
-        created = False
-        removed = clock()
         supervisor = dict(
             context=binding,
             source_sha=binding["sha"],
@@ -337,7 +383,7 @@ def supervise(
             config=observed_config,
             started=True,
             stopped_ms=stopped,
-            removed_ms=removed,
+            removed_ms=None,
             running=current["State"]["Running"],
             pid_zero=current["State"]["Pid"] == 0,
             oom_killed=kernel["oom_killed"] or current["State"]["OOMKilled"],
@@ -353,26 +399,25 @@ def supervise(
         try:
             if created:
                 try:
-                    if attempted:
-                        engine.request(
-                            "POST", "/containers/" + name + "/kill?signal=SIGUSR1"
-                        )
-                        until = min(end - 1000, clock() + 10000)
-                        while clock() < until:
-                            state = engine.request(
-                                "GET", "/containers/" + name + "/json"
-                            )["State"]
-                            if state["Running"] is False and state["Pid"] == 0:
-                                break
-                            sleep(0.02)
-                        else:
-                            engine.request(
-                                "POST", "/containers/" + name + "/kill?signal=SIGKILL"
-                            )
+                    if attempted and stopped is None:
+                        force_stop(engine, identifier, end, clock, sleep)
                 finally:
-                    engine.request(
-                        "DELETE", "/containers/" + name + "?force=true&v=true"
-                    )
+                    if identifier is None:
+                        # A create response may be lost before an ID was read.
+                        # No start was attempted; resolve the owned name if possible.
+                        try:
+                            current = phase_engine(engine, end - 6000, clock).request(
+                                "GET", "/containers/" + name + "/json"
+                            )
+                            hex_value(current["Id"], 64)
+                            identifier = current["Id"]
+                        finally:
+                            if identifier is None:
+                                remove_container(engine, name, end, clock)
+                    if identifier is not None:
+                        remove_container(engine, identifier, end, clock)
+                    if result is not None:
+                        result["supervisor"]["removed_ms"] = clock()
         finally:
             bundle.close()
     need(result is not None and clock() < end)
