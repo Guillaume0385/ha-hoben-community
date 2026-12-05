@@ -53,6 +53,7 @@ def process_witness(pid, expected_environment):
     need(uid == gid == [65534] * 4)
     need(status["Groups"].split() == [])
     need(int(status["CapEff"], 16) == 0 and status["NoNewPrivs"].strip() == "1")
+    need(all(int(status[field], 16) == 0 for field in ("CapPrm", "CapInh", "CapAmb")))
     argv = (root / "cmdline").read_bytes().split(b"\0")
     need(argv[-1] == b"")
     argv = [v.decode("ascii") for v in argv[:-1]]

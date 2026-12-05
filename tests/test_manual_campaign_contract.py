@@ -170,7 +170,7 @@ def test_coherent_synthetic_snapshots_never_authorize_execution(campaign, requir
         before = snapshot(campaign, required)
         before["dispatch"]["scenario"] = scenario
         model = assess_admission(bind(before))
-        if scenario == "dual-session-observation":
+        if scenario in {"dual-session-observation", "ha-push-nominal"}:
             # The archived consistency model is not the native live gate. New
             # opt-in execution is tested through the actual controller instead.
             assert not model.consistent and model.category == "context"

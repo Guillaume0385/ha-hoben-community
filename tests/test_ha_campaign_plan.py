@@ -76,7 +76,7 @@ def test_exact_shell_choices_seven_stage_order_and_dependencies():
     )
     assert CHOICES == (*ORDER, "all")
     assert shell["on"]["workflow_dispatch"]["inputs"]["scenario"]["options"] == list(
-        (*CHOICES, "dual-session-observation")
+        (*CHOICES, "dual-session-observation", "ha-push-nominal")
     )
     plan = build_plan("all")
     assert tuple(s.name for s in plan.stages) == ORDER
