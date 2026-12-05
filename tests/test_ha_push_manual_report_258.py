@@ -205,7 +205,10 @@ Module._load=function(n,...a){
 const p=require('./.github/scripts/ha-push-manual-report.cjs');let data='';
 process.stdin.on('data',d=>data+=d);process.stdin.on('end',()=>{
  const out=JSON.parse(data).map(c=>{try{
-   const r=p.parse(c.report,c.sources),s=JSON.parse(c.sources);
+   const r=c.buildOnly
+     ?p.build(JSON.parse(c.report).claim,JSON.parse(c.sources))
+     :p.parse(c.report,c.sources);
+   const s=JSON.parse(c.sources);
    return {accepted:true,report:p.encode(p.build(r.claim,s),s)};
  }catch(e){return {accepted:false,error:e.message};}});
  process.stdout.write(JSON.stringify(out));});
@@ -282,8 +285,10 @@ def test_candidate_copies_cannot_substitute_for_missing_owner_inputs(role):
         validate(report, None)
 
 
-def test_pre_execution_refusals_have_no_fabricated_positive_facts():
+@pytest.mark.parametrize("collect_result", ["success", "failure", "cancelled"])
+def test_pre_execution_refusals_have_no_fabricated_positive_facts(collect_result):
     claim, sources = owners()
+    sources["native"]["collect_result"] = collect_result
     sources["supervisor"].update(
         started=False, stopped_ms=None, removed_ms=None, guardian_sha256=None
     )
@@ -561,9 +566,12 @@ def test_passive_contracts_have_no_active_import_route_or_source_bundle():
             bundle.close()
 
 
-def test_no_admission_or_no_execution_cannot_credit_an_observation():
+@pytest.mark.parametrize("admission_result", ["success", "failure"])
+def test_native_skipped_collection_has_no_admissible_execution(admission_result):
     _, sources = owners()
-    sources["native"]["admission_result"] = "failure"
+    sources["native"].update(
+        admission_result=admission_result, collect_result="skipped"
+    )
     sources.update(supervisor=None, guardian=None)
     report = build(None, sources)
     assert report["outcome"] == "NOT RUN"
@@ -629,3 +637,96 @@ def test_existing_manual_routes_still_refuse_this_passive_format():
         with pytest.raises(ValueError):
             validate_report(manual)
         assert not node_accepts(manual)
+
+
+def api_results(report, sources):
+    """Exercise build separately from parse, including the Node refusal path."""
+    observed = {}
+    for name, call in (
+        ("python_build", lambda: build(report["claim"], sources)),
+        ("python_parse", lambda: parse(text(report), text(sources))),
+    ):
+        try:
+            result = call()
+        except InvalidReport as error:
+            assert str(error) == "invalid passive HA push report"
+            observed[name] = False
+        else:
+            assert result == report
+            observed[name] = True
+    case = {"report": text(report), "sources": text(sources)}
+    for name, result in zip(
+        ("node_parse", "node_build"), node_cases([case, dict(case, buildOnly=True)])
+    ):
+        if result["accepted"]:
+            assert result["report"] == text(report)
+        else:
+            assert result["error"] == "invalid passive HA push report"
+        observed[name] = result["accepted"]
+    return observed
+
+
+@pytest.mark.parametrize("collect_result", ["success", "failure", "cancelled"])
+def test_missing_supervisor_receipt_is_not_proof_of_non_execution(collect_result):
+    _, sources = owners()
+    sources["native"]["collect_result"] = collect_result
+    sources.update(supervisor=None, guardian=None)
+    no_context = {"native": None, "supervisor": None, "guardian": None}
+    candidate = build(None, no_context)
+    observed = api_results(candidate, sources)
+    assert observed == dict.fromkeys(observed, False)
+
+
+@pytest.mark.parametrize("admission_result", ["success", "failure"])
+def test_native_skipped_branch_is_valid_for_build_and_parse(admission_result):
+    _, sources = owners()
+    sources["native"].update(
+        admission_result=admission_result, collect_result="skipped"
+    )
+    sources.update(supervisor=None, guardian=None)
+    candidate = build(None, {"native": None, "supervisor": None, "guardian": None})
+    observed = api_results(candidate, sources)
+    assert observed == dict.fromkeys(observed, True)
+
+
+@pytest.mark.parametrize("collect_result", ["success", "failure", "cancelled"])
+def test_valid_independent_non_start_receipt_survives_job_outcome(collect_result):
+    _, sources = owners()
+    sources["native"]["collect_result"] = collect_result
+    sources["supervisor"].update(
+        started=False, stopped_ms=None, removed_ms=None, guardian_sha256=None
+    )
+    sources["guardian"] = None
+    candidate = build(None, {"native": None, "supervisor": None, "guardian": None})
+    observed = api_results(candidate, sources)
+    assert observed == dict.fromkeys(observed, True)
+
+
+@pytest.mark.parametrize(
+    "contradiction",
+    ["guardian", "claim", "running", "pid", "stopped", "removed", "receipt_digest"],
+)
+def test_non_start_receipt_with_contradictory_execution_facts_is_refused(contradiction):
+    claim, sources = owners()
+    guardian = sources["guardian"]
+    sources["supervisor"].update(
+        started=False, stopped_ms=None, removed_ms=None, guardian_sha256=None
+    )
+    sources["guardian"] = None
+    candidate = build(None, {"native": None, "supervisor": None, "guardian": None})
+    if contradiction == "guardian":
+        sources["guardian"] = guardian
+    elif contradiction == "claim":
+        candidate["claim"] = claim
+    elif contradiction == "running":
+        sources["supervisor"]["running"] = True
+    elif contradiction == "pid":
+        sources["supervisor"]["pid_zero"] = False
+    elif contradiction == "stopped":
+        sources["supervisor"]["stopped_ms"] = 4500
+    elif contradiction == "removed":
+        sources["supervisor"]["removed_ms"] = 4600
+    elif contradiction == "receipt_digest":
+        sources["supervisor"]["guardian_sha256"] = "b" * 64
+    observed = api_results(candidate, sources)
+    assert observed == dict.fromkeys(observed, False)

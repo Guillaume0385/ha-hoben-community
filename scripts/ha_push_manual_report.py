@@ -245,7 +245,7 @@ def _build(claim, sources):
     # Immutable metadata exists before spawn; final job results do not.
     binding = {key: n[key] for key in ("sha", "run_id", "run_attempt")}
     if s is None:
-        need(g is claim is None)
+        need(n["collect_result"] == "skipped" and g is claim is None)
         return not_run()
     keys(s, SUPERVISOR_KEYS)
     need(same(s["context"], binding) and s["source_sha"] == n["sha"])

@@ -87,7 +87,7 @@ function _build(claim,sources) {
   if(n===null){need(s===null&&g===null&&claim===null);return notRun();}
   native(n);
   const binding={sha:n.sha,run_id:n.run_id,run_attempt:n.run_attempt};
-  if(s===null){need(g===null&&claim===null);return notRun();}
+  if(s===null){need(n.collect_result==='skipped'&&g===null&&claim===null);return notRun();}
   object(s,SUP);need(same(s.context,binding)&&s.source_sha===n.sha);hex(s.image_sha256,64);need(same(s.config,CONFIG));
   const b=budget(s.arm_ms,s.deadline_ms);
   for(const k of ['started','running','pid_zero','oom_killed','pids_limited'])need(typeof s[k]==='boolean');
