@@ -206,10 +206,17 @@ def test_core_has_no_active_importer_entrypoint_or_live_source_bundle():
 
     root = Path(__file__).resolve().parents[1]
     name = "ha_push_nominal_witness"
+    inactive = {name, "ha_push_nominal_adapter"}
+    inactive_paths = {root / "scripts" / (module + ".py") for module in inactive}
     for directory in ("scripts", "custom_components", ".github"):
         for path in (root / directory).rglob("*"):
-            if path.suffix in {".py", ".cjs", ".yml", ".yaml"} and path.stem != name:
-                assert name not in path.read_text(), path.relative_to(root)
+            if (
+                path.suffix in {".py", ".cjs", ".yml", ".yaml"}
+                and path not in inactive_paths
+            ):
+                assert not any(n in path.read_text() for n in inactive), (
+                    path.relative_to(root)
+                )
     tree = ast.parse((root / "scripts" / (name + ".py")).read_text())
     imports = [
         ast.unparse(node)
@@ -223,11 +230,36 @@ def test_core_has_no_active_importer_entrypoint_or_live_source_bundle():
     assert not any(
         isinstance(node, (ast.AsyncFunctionDef, ast.If)) for node in tree.body
     )
+    adapter = ast.parse((root / "scripts/ha_push_nominal_adapter.py").read_text())
+    assert all(
+        isinstance(node, (ast.Import, ast.ImportFrom, ast.ClassDef))
+        or isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Constant)
+        and type(node.value.value) is str
+        for node in adapter.body
+    )  # No top-level execution, CLI, default instance or session factory call.
     for live, campaign in ((False, False), (True, False), (True, True)):
         bundle = SourceBundle(live=live, campaign=campaign)
         try:
-            assert not (bundle.folder / "scripts" / (name + ".py")).exists()
+            for module in inactive:
+                assert not (bundle.folder / "scripts" / (module + ".py")).exists()
             assert not (bundle.folder / "scripts/ha_push_nominal_proof.py").exists()
             assert not (bundle.folder / "ha_tests").exists()
         finally:
             bundle.close()
+
+
+@pytest.mark.parametrize("forged_live", [False, True])
+def test_offline_adapter_format_cannot_replace_manual_evidence(forged_live):
+    from scripts.campaign_runtime_contract import validate_report
+    from tests.test_campaign_runtime import envelope, node_accepts
+
+    manual = envelope("ha", "hoben-live")
+    assert validate_report(manual) == manual and node_accepts(manual)
+    proof = success()
+    if forged_live:
+        proof.update(execution="live", boundary_proven=True)
+    manual["stages"][0]["detail"]["evidence"] = proof
+    with pytest.raises(ValueError):
+        validate_report(manual)
+    assert not node_accepts(manual)
