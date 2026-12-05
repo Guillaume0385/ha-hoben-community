@@ -1,5 +1,14 @@
 # Changelog
 
+## En cours — #258, scénario HA push hors ligne
+
+- Preuve dédiée initiale V4 puis deux notifications DataUpdated reçues et
+  appliquées sur une seule génération, avec client/coordinator et adaptateur
+  TLS réels au-dessus de streams synthétiques. Une valeur identique reste
+  admissible ; un témoin rejoué ou le cache n'ajoute aucune lecture/notification.
+- Contrat fermé, verdicts et nettoyage attestés ; [bornes et limites hors ligne](docs/ha-push-nominal-offline.md).
+  Aucun changement runtime, scénario historique, workflow ou gate. Tests réels NOT RUN.
+
 ## En cours — #258-A1, sélections all des campagnes manuelles
 
 - `all` protocole exclut H1/H2, qui reste sélectionnable individuellement.
