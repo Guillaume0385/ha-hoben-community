@@ -1,5 +1,15 @@
 # Changelog
 
+## En cours — #258, adaptateur isolé 3B1
+
+- Adaptateur HA push dédié, sans entrée active, réutilisant les témoins 3A
+  avec propriétaires réels et deadline absolue injectée. Initiale unique,
+  notifications appliquées, absence de polling/reconnexion et cleanup vérifiés
+  sur streams synthétiques ; aucun raccord manuel ou changement du plugin.
+- Rapport toujours offline et refusé comme preuve manuelle Python/Node ;
+  [interface et attestations restant à raccorder](docs/ha-push-nominal-offline.md).
+  Tests réels NOT RUN ; 3B2/3B3 restent séparées.
+
 ## En cours — #258, préparation manuelle 3A désactivée
 
 - Extraction du collecteur passif de témoins push, avec horloge et vérifications

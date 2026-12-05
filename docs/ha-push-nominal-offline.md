@@ -125,3 +125,72 @@ jour d'empreinte devra relever du périmètre autorisé, jamais d'un contourneme
 négociation TLS ou libération de socket réelle n'est démontrée par 3A. La demande
 d'essai au propriétaire attend toute l'étape 3 prête et revue ; aucun essai réel
 ou dispatch/rerun n'est lancé par DEV.
+
+## 3B1 — adaptateur nominal isolé, toujours inaccessible aux entrées actives
+
+[IsolatedPushAdapter](../scripts/ha_push_nominal_adapter.py) reçoit un vrai
+`HobenDataUpdateCoordinator` neuf et son vrai `HobenClient` push neuf. Il ne crée
+ni instance HA, ni client/identité. L'interface est
+`IsolatedPushAdapter(coordinator, absolute_end=..., clock=..., sleep=...)`, puis
+`await adapter.collect()` une seule fois. `absolute_end` est obligatoire, en
+secondes dans le même domaine monotone que `clock` ; les défauts sont
+`time.monotonic` et `asyncio.sleep`. Les tests injectent les deux avec des streams
+synthétiques, jamais une installation HA. Une deadline inutilisable ou une
+fabrique de transport déjà instrumentée rend `NOT RUN`, sans exécution ni
+cleanup inventés. Des arguments/propriétaires non conformes sont refusés.
+
+Le tap temporaire de fabrique est limité au processus isolé, comme les autres
+observateurs de campagne existants. Il lie les objets lifecycle/session/transport
+avant leur ouverture, refuse tout second transport, et retourne exactement le
+transport TLS vérifié existant, sans second parseur ni reconnexion. Les écritures
+sont limitées à l'ouverture initiale, la requête V4 initiale fixe et les Pong ;
+toute autre transmission est refusée avant délégation et invalide la preuve.
+Les compteurs portent sur ces opérations tentées ; l'application initiale
+corrélée atteste la lecture réussie. Le chemin TLS est celui des CA système,
+contrôle de nom et SNI `myhoben.fr:465`, testé sur ses options réelles au-dessus
+des streams synthétiques ; aucune négociation réelle n'est revendiquée.
+
+Les taps client/coordinator réutilisent 3A et vérifient les identités raw/state,
+le snapshot du client et le même propriétaire actif, génération/lecture 1.
+Un refresh externe servi par cache ne fabrique ni lecture ni notification.
+L'adaptateur n'effectue qu'un refresh initial ; ensuite seules les observations
+locales sont échantillonnées. Perte, lecture supplémentaire tentée, application
+absente et témoins incohérents ne deviennent jamais une fenêtre saine.
+
+Le plafond de collecte est fixé **avant** l'initiale à `absolute_end - 10 s`.
+Après l'initiale, la fin utile est le minimum de ce plafond et de `initiale + 300 s`.
+Une notification à l'une des deux bornes est exclue. Une fenêtre écourtée par
+l'échéance absolue donne `FAILURE`, jamais `INCONCLUSIVE` ; celui-ci exige toujours
+300 s saines complètes. L'initiale reste strictement avant 10 s pour réussir.
+Le nettoyage reçoit au plus 10 s et seulement le temps restant avant la même
+échéance absolue ; ni startup ni fermeture ne renouvellent le budget. Un dépassement
+du plafond absolu ou de fermeture invalide le résultat. Un réveil légèrement
+tardif après 300 s reste inconcluant si la fenêtre est saine et le plafond absolu
+respecté ; les notifications à/après la borne utile restent exclues.
+Ces bornes asyncio sont coopératives : elles ne
+préemptent pas du code bloquant ou une annulation ignorée.
+
+L'arrêt vérifie le client arrêté, le propriétaire de session capturé nettoyé,
+ses tâches/opérations libérées, le transport détaché, le retour de fermeture et
+le stream capturé en fermeture, sans perte ni deuxième tentative. Les taps sont
+restaurés sur succès/erreur/annulation. Cette preuve locale ne remplace pas la
+libération physique/kill/reaping attestés indépendamment par le gardien. Un
+deadline déjà dépassé peut laisser le cleanup non prouvé : aucun succès n'en
+est déduit, l'enveloppe externe reste nécessaire.
+
+Même avec l'horloge native, le résultat reste le schéma offline existant,
+`boundary_proven=false`, sans identité, payload ou exception libre. Les validateurs
+manuels Python/Node existants refusent son insertion dans une enveloppe manuelle,
+y compris si les flags live/isolement sont forgés. Aucun module actif ne charge
+le noyau ou l'adaptateur ; les trois variantes de `SourceBundle` les excluent.
+Le test structurel 3A suit désormais cette paire inactive et contrôle l'absence
+d'importeur actif des **deux**, sans changer de gate ou de liste de bundle.
+
+Interface restante pour **3B2**, non commencée ici : attacher l'échéance à celle
+réellement armée par le superviseur, réserver aussi l'arrêt de l'instance HA et
+le kill/reaping, attester confinement effectif, provenance/permissions et canal
+d'identité privé, puis définir les projections et validations Python/Node
+indépendantes. Aucun booléen offline ne peut remplacer ces attestations.
+**3B3** raccordera séparément la route manuelle gardée et ses tests de bout en bout
+hors ligne, après revue. Aucun worker, bundle, catalogue, workflow, protection,
+scénario historique ou runtime du plugin n'est modifié par 3B1. Aucun essai réel.
