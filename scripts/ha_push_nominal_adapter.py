@@ -266,7 +266,8 @@ class IsolatedPushAdapter(PushWitnessCollector):
                     LIMITS["observation_ms"], max(0, int((end - self.anchor) * 1000))
                 )
             try:
-                remaining = min(LIMITS["cleanup_ms"] / 1000, self.absolute_end - end)
+                cleanup_end = min(end + LIMITS["cleanup_ms"] / 1000, self.absolute_end)
+                remaining = cleanup_end - end
                 if remaining <= 0:
                     raise TimeoutError
                 async with asyncio.timeout(remaining):
@@ -274,9 +275,9 @@ class IsolatedPushAdapter(PushWitnessCollector):
                         await c.async_shutdown()
                     finally:
                         await client.async_close()
-                r["cleanup"]["completed"] = True
-                if self.stamp() >= self.absolute_end:
-                    r["cleanup"]["completed"] = False
+                # The measured return must satisfy the same frozen cap as the wait.
+                r["cleanup"]["completed"] = self.stamp() < cleanup_end
+                if not r["cleanup"]["completed"]:
                     self.faults.add("internal")
             except (Exception, asyncio.CancelledError):
                 pass

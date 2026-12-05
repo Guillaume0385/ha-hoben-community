@@ -331,3 +331,35 @@ async def test_late_cooperative_wakeup_preserves_a_full_healthy_window(adapter):
     report = await collector.collect()
     assert report["outcome"] == "INCONCLUSIVE" and report["elapsed_ms"] == 300000
     assert now[0] == 1300.25 and all(report["cleanup"].values()) and wire.reaped
+
+
+@pytest.mark.parametrize("cleanup_seconds,outcome", [(9, "SUCCESS"), (12, "FAILURE")])
+async def test_cleanup_budget_is_independent_of_absolute_deadline(
+    adapter, monkeypatch, cleanup_seconds, outcome
+):
+    async def action(tick, wire, _coordinator):
+        if tick in {1, 2}:
+            wire.queue.put_nowait(updated((17,) * 20))
+
+    collector, wire, coordinator, now = adapter(action=action, budget=360)
+    shutdown = coordinator.async_shutdown
+    cleanup_started = []
+
+    async def slow_shutdown():
+        cleanup_started.append(now[0])
+        await shutdown()
+        now[0] += cleanup_seconds
+
+    monkeypatch.setattr(coordinator, "async_shutdown", slow_shutdown)
+    report = await collector.collect()
+    assert report["initial"]["applied"] and len(report["updates"]) == 2
+    assert all(row["applied"] for row in report["updates"])
+    assert now[0] - cleanup_started[0] == cleanup_seconds
+    assert now[0] < collector.absolute_end  # Only the separate cleanup cap expires.
+    assert report["outcome"] == outcome
+    assert report["cleanup"]["completed"] is (outcome == "SUCCESS")
+    if outcome == "FAILURE":
+        assert "internal" in report["faults"]
+    else:
+        assert all(report["cleanup"].values())
+    assert wire.reaped and client_module.AsyncTlsTransport is AsyncTlsTransport
