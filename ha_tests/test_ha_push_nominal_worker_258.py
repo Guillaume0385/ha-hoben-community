@@ -12,6 +12,7 @@ from ha_tests.ha_push_nominal_collector import OfflineWire
 from ha_tests.test_data_updated_push_219 import updated
 from ha_tests.test_persistent_client import RESPONSE, opening
 from scripts.ha_push_manual_report import build
+from scripts.ha_push_nominal_adapter import IsolatedPushAdapter
 from scripts.ha_push_nominal_worker import collect
 from tests.test_data_updated_silence import pump
 from tests.test_ha_push_manual_report_258 import owners, rehash
@@ -34,6 +35,7 @@ class Clock:
         ("short", "FAILURE"),
         ("at-deadline", "INCONCLUSIVE"),
         ("connect-error", "FAILURE"),
+        ("late-apply", "FAILURE"),
     ],
 )
 async def test_nominal_wrapper_has_real_fresh_ha_and_explicit_times(
@@ -43,6 +45,17 @@ async def test_nominal_wrapper_has_real_fresh_ha_and_explicit_times(
     if mode == "at-deadline":
         clock.last_ms = 1000001
     origin = clock.last_ms
+    if mode == "late-apply":
+        original = IsolatedPushAdapter.application_matches
+
+        def delayed_application(adapter, *args):
+            if adapter.pending is not None and adapter.pending[0]["sequence"] == 2:
+                clock.last_ms = origin + 300000
+            return original(adapter, *args)
+
+        monkeypatch.setattr(
+            IsolatedPushAdapter, "application_matches", delayed_application
+        )
     wire = OfflineWire(opening(DEVICE_GUID), RESPONSE)
     wire.writer.is_closing = lambda: wire.closed
     if mode == "connect-error":
@@ -54,7 +67,7 @@ async def test_nominal_wrapper_has_real_fresh_ha_and_explicit_times(
     async def sleep(delay):
         clock.last_ms += int(delay * 1000)
         tick = clock.last_ms - origin
-        if mode in {"nominal", "identical"} and tick in {1000, 2000}:
+        if mode in {"nominal", "identical", "late-apply"} and tick in {1000, 2000}:
             wire.queue.put_nowait(
                 updated((17 if mode == "identical" else tick // 1000,) * 20)
             )
@@ -115,4 +128,9 @@ async def test_nominal_wrapper_has_real_fresh_ha_and_explicit_times(
         assert build(claim, sources)["outcome"] == expected
     if mode == "at-deadline":
         assert len(claim["local"]["updates"]) == 1
+    if mode == "late-apply":
+        assert len(claim["local"]["updates"]) == 2
+        assert all(update["applied"] for update in claim["local"]["updates"])
+        assert claim["local"]["faults"] == ["application"]
+        assert claim["local"]["end"] == "error"
     assert_private_values_absent(str(claim) + caplog.text)

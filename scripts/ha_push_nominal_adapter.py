@@ -153,7 +153,7 @@ class IsolatedPushAdapter(PushWitnessCollector):
     def application_matches(self, data, raw, state, generation):
         client = self.coordinator.client
         o = client.session_observation
-        return (
+        matches = (
             type(data) is HobenCoordinatorData
             and self.coordinator.data is data
             and data.raw is raw
@@ -162,6 +162,18 @@ class IsolatedPushAdapter(PushWitnessCollector):
             and o.generation == generation == 1
             and self.healthy()
         )
+        if matches and self.absolute_end_ms is not None:
+            sampled = self.stamp()
+            measured = getattr(self.clock, "last_ms", None)
+            if type(measured) is not int or measured / 1000 != sampled:
+                self.faults.add("clock")
+            elif measured >= min(
+                self.timing["initial_ms"] + 300000, self.absolute_end_ms - 10000
+            ):
+                # Preserve the fact of application, but never credit an on-time
+                # proof when its post-publication observation is already late.
+                self.faults.add("application")
+        return matches
 
     def healthy(self):
         c, client = self.coordinator, self.coordinator.client
