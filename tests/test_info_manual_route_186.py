@@ -40,7 +40,9 @@ def previous_ha_source(candidate):
 
 
 def test_258_ha_yaml_changes_only_the_result_refusal_script():
-    candidate = (ROOT / HA_WORKFLOW).read_text()
+    # Preserve the A1 delta on its immutable fixture; 3B3's complete authorized
+    # delta is independently checked by test_ha_push_workflow_258.py.
+    candidate = (ROOT / "tests/fixtures/ha_push_3b3/ha-manual-before.yml").read_text()
     before = yaml.safe_load(previous_ha_source(candidate))
     after = yaml.safe_load(candidate)
     assert (
@@ -57,6 +59,7 @@ def test_258_ha_yaml_changes_only_the_result_refusal_script():
     "mutation",
     [
         "old",
+        "pre_3b3",
         "whitespace",
         "trigger",
         "mutex",
@@ -92,7 +95,11 @@ catch(_){process.exitCode=1;}
     assert accepts(manifest, sources)
     source = sources[HA_WORKFLOW]
     if mutation == "old":
-        changed = previous_ha_source(source)
+        changed = previous_ha_source(
+            (ROOT / "tests/fixtures/ha_push_3b3/ha-manual-before.yml").read_text()
+        )
+    elif mutation == "pre_3b3":
+        changed = (ROOT / "tests/fixtures/ha_push_3b3/ha-manual-before.yml").read_text()
     elif mutation == "whitespace":
         changed = source + "\n"
     else:
@@ -209,7 +216,7 @@ def test_historical_jobs_and_dedicated_ha_workflow_are_identical_to_d7_base():
         hashlib.sha256(
             (ROOT / ".github/workflows/hoben-ha-manual.yml").read_bytes()
         ).hexdigest()
-        == "f8548c9283804770af7d04debe30b4c80d55d346f0013fbea61f5131f1adc311"
+        == "f33e3d52e586132cbd382f413157ae3940d6f509150471d65d8bfb596db82e32"
     )
 
 

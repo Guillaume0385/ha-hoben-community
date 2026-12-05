@@ -333,7 +333,14 @@ def test_campaign_only_requests_user_secret_in_protected_capture(campaign):
     for job_name, job in jobs.items():
         for step in job["steps"]:
             if "secrets." in json.dumps(step):
-                assert job_name == "collect" and step == capture
+                assert job_name == "collect"
+                if step != capture:
+                    assert campaign == "ha" and step["id"] == "capture-push"
+                    assert step["if"] == "inputs.scenario == 'ha-push-nominal'"
+                    assert (
+                        step["run"]
+                        == "python -I scripts/ha_push_nominal_route.py collect"
+                    )
     assert jobs["collect"]["environment"] == (
         "hoben-experimental" if campaign == "protocol" else "hoben-live"
     )

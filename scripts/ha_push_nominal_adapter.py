@@ -1,9 +1,9 @@
-"""Inactive #258 HA adapter. No CLI, identity factory, bundle or live admission.
+"""Isolated #258 HA adapter. No CLI, identity factory or live admission here.
 
 An isolated caller supplies a fresh real push coordinator and an absolute
-monotonic deadline. Only offline tests import this module in 3B1. Even with the
-native clock, its report remains offline/unadmitted. Process/HA-stop/reaping
-attestations belong to 3B2, not to these cooperative asyncio timeouts.
+monotonic deadline. The nominal 3B3 worker uses this adapter; historical workers
+do not. Its local report remains offline/unadmitted. Process/HA-stop/reaping
+attestations belong to external producers, not these cooperative asyncio waits.
 """
 
 import asyncio
@@ -35,7 +35,13 @@ class IsolatedPushAdapter(PushWitnessCollector):
     """
 
     def __init__(
-        self, coordinator, *, absolute_end, clock=time.monotonic, sleep=asyncio.sleep
+        self,
+        coordinator,
+        *,
+        absolute_end,
+        clock=time.monotonic,
+        sleep=asyncio.sleep,
+        absolute_end_ms=None,
     ):
         if (
             type(coordinator) is not HobenDataUpdateCoordinator
@@ -49,6 +55,13 @@ class IsolatedPushAdapter(PushWitnessCollector):
             or not math.isfinite(absolute_end)
             or not callable(clock)
             or not callable(sleep)
+            or (
+                absolute_end_ms is not None
+                and (
+                    type(absolute_end_ms) is not int
+                    or absolute_end_ms / 1000 != absolute_end
+                )
+            )
         ):
             raise ValueError("fresh isolated push owner and absolute deadline required")
         self.coordinator = coordinator
@@ -58,6 +71,7 @@ class IsolatedPushAdapter(PushWitnessCollector):
             application_matches=self.application_matches,
         )
         self.absolute_end, self.sleep = absolute_end, sleep
+        self.absolute_end_ms = absolute_end_ms
         self.life = self.session = self.transport = self.writer = None
         self.close_completed = self.used = False
         self.close_failed = False
@@ -66,6 +80,18 @@ class IsolatedPushAdapter(PushWitnessCollector):
             connects=0, opens=0, reads=0, forbidden=0, tls_policy_verified=False
         )
         self.observation_end = None
+        self.timing = {}
+
+    def record_time(self, field, stamp):
+        # The nominal wrapper supplies a native integer-ms clock. Keep its
+        # original sample, never recover an instant from a truncated duration.
+        measured = getattr(self.clock, "last_ms", None)
+        if self.absolute_end_ms is not None and (
+            type(measured) is not int or measured / 1000 != stamp
+        ):
+            self.faults.add("clock")
+            raise ValueError("native integer clock required")
+        self.timing[field] = measured if type(measured) is int else int(stamp * 1000)
 
     def transport_factory(self):
         """Bind the actual first local owners before their opening operation."""
@@ -163,13 +189,23 @@ class IsolatedPushAdapter(PushWitnessCollector):
             and self.stamp() >= self.observation_end
         ):
             return None  # Never credit a receipt at either absolute/relative bound.
-        return super().prepare_receipt(generation, item)
+        receipt = super().prepare_receipt(generation, item)
+        if receipt is not None and self.absolute_end_ms is not None:
+            measured = getattr(self.clock, "last_ms", None)
+            initial = self.timing["initial_ms"]
+            if type(measured) is not int:
+                raise ValueError("native integer clock required")
+            if measured >= min(initial + 300000, self.absolute_end_ms - 10000):
+                return None
+            receipt[0]["at_ms"] = measured - initial
+        return receipt
 
     async def collect(self):
         if self.used:
             raise ValueError("isolated adapter already used")
         self.used = True
         start = self.stamp()
+        self.record_time("adapter_start_ms", start)
         collection_end = self.absolute_end - LIMITS["cleanup_ms"] / 1000
         if (
             collection_end <= start
@@ -213,6 +249,7 @@ class IsolatedPushAdapter(PushWitnessCollector):
                     and self.healthy()
                 )
                 if o.read_generation is not None:
+                    self.record_time("initial_ms", self.anchor)
                     r["initial"] = dict(
                         generation=o.read_generation,
                         sequence=o.read_sequence,
@@ -257,6 +294,7 @@ class IsolatedPushAdapter(PushWitnessCollector):
                 end = self.stamp()
             except Exception:
                 end = self.last if self.last is not None else start
+            self.record_time("observation_end_ms", end)
             if self.anchor is None:
                 r["startup_ms"] = min(
                     LIMITS["initial_ms"], max(0, int((end - start) * 1000))
@@ -276,11 +314,16 @@ class IsolatedPushAdapter(PushWitnessCollector):
                     finally:
                         await client.async_close()
                 # The measured return must satisfy the same frozen cap as the wait.
-                r["cleanup"]["completed"] = self.stamp() < cleanup_end
+                returned = self.stamp()
+                self.record_time("cleanup_end_ms", returned)
+                r["cleanup"]["completed"] = returned < cleanup_end
                 if not r["cleanup"]["completed"]:
                     self.faults.add("internal")
             except (Exception, asyncio.CancelledError):
-                pass
+                try:
+                    self.record_time("cleanup_end_ms", self.stamp())
+                except Exception:
+                    self.faults.add("clock")
             finally:
                 client._receive_data_updated, c.async_set_updated_data = (
                     original_receive,

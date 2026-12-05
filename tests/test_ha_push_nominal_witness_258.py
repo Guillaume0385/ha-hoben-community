@@ -201,18 +201,25 @@ def test_original_delivery_error_is_not_swallowed_and_pending_is_released():
     assert not adapter.collector.report["updates"]
 
 
-def test_core_has_no_active_importer_entrypoint_or_live_source_bundle():
+def test_core_only_has_nominal_importers_and_no_historical_source_bundle():
     from scripts.ha_session_supervisor import SourceBundle
 
     root = Path(__file__).resolve().parents[1]
     name = "ha_push_nominal_witness"
     inactive = {name, "ha_push_nominal_adapter"}
     inactive_paths = {root / "scripts" / (module + ".py") for module in inactive}
+    nominal_paths = {
+        root / "scripts" / (module + ".py")
+        for module in (
+            "ha_push_nominal_worker",
+            "ha_push_nominal_supervisor",
+        )
+    }
     for directory in ("scripts", "custom_components", ".github"):
         for path in (root / directory).rglob("*"):
             if (
                 path.suffix in {".py", ".cjs", ".yml", ".yaml"}
-                and path not in inactive_paths
+                and path not in inactive_paths | nominal_paths
             ):
                 assert not any(n in path.read_text() for n in inactive), (
                     path.relative_to(root)

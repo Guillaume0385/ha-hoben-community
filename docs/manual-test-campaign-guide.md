@@ -21,7 +21,9 @@ documentation n’en donne aucune. DEV ne lance ni dispatch ni rerun.
 3. Le propriétaire `Guillaume0385` effectue le lancement manuel. Les deux
    identités GitHub `actor` et `triggering_actor` sont contrôlées. Un commit
    documentaire est admis et les reruns sont autorisés, sans preuve de PR,
-   revue, CI préalable ou claim personnalisé à l’admission.
+   revue, CI préalable ou claim personnalisé à l’admission. Exception individuelle
+   `ha-push-nominal` : experimental uniquement, première tentative, SHA du workflow
+   concordant ; ses reruns sont refusés.
 4. Respecter les attentes et approbations natives de l’environnement
    `hoben-experimental` (protocole) ou `hoben-live` (HA). Aucune modification de
    protection ni approbation de substitution. L’état effectif doit être vérifié
@@ -71,6 +73,7 @@ Les lignes exclues ne sont jamais présentées comme réussies dans le rapport.
 | Choix | Observation avec les vrais HobenClient et coordinator | Maximum absolu, nettoyage inclus |
 | --- | --- | --- |
 | `hoben-live` | Preuve #112 réutilisée : 6 refreshs, session persistante encore active à 300 s utiles monotones. | 360 s, collecte 330 s |
+| `ha-push-nominal` | Une initiale V4 et deux notifications distinctes appliquées en push, une seule session, fermeture attestée. Individuel, hors `all`. | 360 s, dont marges cleanup/arrêt HA/reaping ; fenêtre saine au plus 300 s |
 | `open-errors` | Un refresh d’ouverture/lecture réussi, ou son erreur catégorielle. Ne provoque aucune erreur d’identifiants. | 90 s |
 | `refresh-v4` | Deux refreshs décodés successifs, tous deux réussis. | 120 s |
 | `session-reuse` | Trois refreshs réussis, réutilisation de génération et nouvelles séquences corrélées. | 180 s |
@@ -93,6 +96,42 @@ ne suffit jamais. La disponibilité n’est pas déduite d’un ancien snapshot 
 la session n’est plus active à la fin de l’observation.
 
 ## Lire le résumé et le rapport
+
+### Scénario HA nominal #258
+
+Après revue/fusion et autorisation distincte transmise par MANAGER, le propriétaire
+choisit **Vérification réelle Home Assistant**, ref **experimental**, scénario
+**ha-push-nominal**. Le workflow enregistré est `hoben-ha-manual.yml` (ID 399340778).
+Le formulaire Actions peut conserver les choix de la branche par défaut ; si le
+nouveau choix n'est pas présenté, le même dispatch natif peut être préparé avec :
+
+```sh
+gh workflow run hoben-ha-manual.yml --repo Guillaume0385/ha-hoben-community --ref experimental -f scenario=ha-push-nominal
+```
+
+Cette commande est réservée au propriétaire après cette autorisation ; DEV ne
+l'exécute pas. Aucun changement de main ni recours à un workflow historique.
+Respecter les approbations effectives de `hoben-live` et le mutex existant. Toute
+répétition exige un nouveau dispatch explicite, jamais un rerun. L'état du
+formulaire, des secrets et des approbations n'est pas démontré par les tests.
+
+Le rapport `ha-push-nominal-<SHA>-<run>-a1` contient uniquement le JSON expurgé
+validé Python/Node, conservé sept jours. SUCCESS exige initiale, deux applications
+distinctes sur la même génération, une lecture et une connexion, puis toutes les
+preuves de fermeture. Des valeurs identiques ne sont pas en soi un doublon.
+INCONCLUSIVE exige 300 s saines intégrales insuffisantes avec cleanup attesté.
+Défaut établi : FAILURE. Non-démarrage prouvé ou collecte nativement sautée :
+NOT RUN. Un reçu perdu après une collecte non sautée est refusé ; le job échoue
+sans prétendre que rien n'a exécuté. Aucun artefact de remplacement inventé.
+Seul SUCCESS rend la publication positive ; INCONCLUSIVE ne valide pas le plugin.
+
+Le schéma reste passif et sa sous-preuve locale offline : son utilisation dans
+la voie native avec producteurs protégés est distincte d'un JSON copié ou d'un
+simple drapeau live. [Producteurs et limites](ha-push-nominal-offline.md#3b3--raccord-manuel-proposé-essai-réel-not-run).
+La voie exige un hôte Linux amd64 avec cgroup v2 et témoins `/proc` accessibles ;
+une inspection indisponible est un refus, sans changement des protections.
+
+### Résultats des scénarios historiques
 
 Le résumé **result** donne la sélection, le résultat global, le résultat du job
 `collect`, les totaux des quatre statuts, la durée globale et le plafond absolu.

@@ -151,7 +151,11 @@ def test_workflow_wiring_preserves_native_environments_mutex_and_no_live_ci(camp
     assert w["on"]["workflow_dispatch"]["inputs"]["scenario"]["options"] == list(
         (
             *CHOICES[campaign],
-            *(("dual-session-observation",) if campaign == "ha" else ()),
+            *(
+                ("dual-session-observation", "ha-push-nominal")
+                if campaign == "ha"
+                else ()
+            ),
         )
     )
     assert w["permissions"] == {} and w["concurrency"] == {
@@ -184,7 +188,7 @@ def test_workflow_wiring_preserves_native_environments_mutex_and_no_live_ci(camp
     )
     secret_steps = [s for s in collect["steps"] if "secrets." in json.dumps(s)]
     assert (
-        len(secret_steps) == 1
+        len(secret_steps) == (2 if campaign == "ha" else 1)
         and secret_steps[0]["run"] == "python -I scripts/run_campaign.py " + campaign
     )
     assert "secrets." not in json.dumps(

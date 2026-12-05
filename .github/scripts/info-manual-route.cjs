@@ -123,7 +123,7 @@ function wired(sources) {
     job(source,'collect').includes("selection != 'hoben-live'"));
   // The dedicated HA workflow is outside this task, even when hashing sources.
   need(digest(sources['.github/workflows/hoben-ha-manual.yml']) ===
-    'f8548c9283804770af7d04debe30b4c80d55d346f0013fbea61f5131f1adc311');
+    'f33e3d52e586132cbd382f413157ae3940d6f509150471d65d8bfb596db82e32');
 }
 function assess(m, sources) {
   validateManifest(m); need(keys(sources, FILES));

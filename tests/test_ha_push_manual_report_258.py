@@ -72,7 +72,11 @@ def owners(kind="SUCCESS"):
         "cap_add": ["SETUID", "SETGID", "KILL"],
         "security": ["no-new-privileges"],
         "log_driver": "none",
-        "environment": [],
+        "environment": {
+            "injected": False,
+            "profile": "python-3.14-slim-35caba83-linux-amd64",
+            "effective_matches_image": True,
+        },
         "mounts": [
             {"type": "bind", "target": "/source", "readonly": True},
             {"type": "volume", "target": "/run/hoben", "readonly": False},
@@ -536,14 +540,25 @@ def test_canonical_closed_bounded_inputs_match_for_both_languages():
             budget(start, end)
 
 
-def test_passive_contracts_have_no_active_import_route_or_source_bundle():
+def test_passive_contracts_are_only_used_by_the_dedicated_nominal_route():
     from scripts.ha_session_supervisor import SourceBundle
 
     py = ROOT / "scripts/ha_push_manual_report.py"
     js = ROOT / ".github/scripts/ha-push-manual-report.cjs"
+    nominal = {
+        ROOT / "scripts" / (name + ".py")
+        for name in (
+            "ha_push_nominal_guard",
+            "ha_push_nominal_supervisor",
+            "ha_push_nominal_route",
+        )
+    } | {ROOT / ".github/scripts/ha-push-manual-route.cjs"}
     for directory in ("scripts", "custom_components", ".github"):
         for path in (ROOT / directory).rglob("*"):
-            if path.suffix in {".py", ".cjs", ".yml", ".yaml"} and path not in {py, js}:
+            if (
+                path.suffix in {".py", ".cjs", ".yml", ".yaml"}
+                and path not in {py, js} | nominal
+            ):
                 assert "ha_push_manual_report" not in path.read_text()
                 assert "ha-push-manual-report" not in path.read_text()
     tree = ast.parse(py.read_text())
@@ -556,12 +571,13 @@ def test_passive_contracts_have_no_active_import_route_or_source_bundle():
         for n in tree.body
     )
     assert "require.main" not in js.read_text() and "process.env" not in js.read_text()
-    assert not (ROOT / "scripts/ha_push_nominal_worker.py").exists()
+    assert (ROOT / "scripts/ha_push_nominal_worker.py").is_file()
     for live, campaign in ((False, False), (True, False), (True, True)):
         bundle = SourceBundle(live=live, campaign=campaign)
         try:
             assert not (bundle.folder / py.relative_to(ROOT)).exists()
             assert not (bundle.folder / js.relative_to(ROOT)).exists()
+            assert not (bundle.folder / "scripts/ha_push_nominal_worker.py").exists()
         finally:
             bundle.close()
 

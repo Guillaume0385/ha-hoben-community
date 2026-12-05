@@ -1,7 +1,7 @@
 'use strict';
-// Independent, inactive contract. Sources are separate trusted-owner inputs,
+// Independent, passive contract. Sources are separate trusted-owner inputs,
 // never an authenticated object merely because JSON names its producer.
-// No producer, network, admission API or CLI is connected here.
+// No network, admission API or CLI lives in this module.
 const crypto = require('node:crypto');
 const MAX = 16384, CLAIM_MAX = 8192;
 function fail() { throw Error('invalid passive HA push report'); }
@@ -32,7 +32,7 @@ function digest(v) { return crypto.createHash('sha256').update(canonical(v),'utf
 function hex(v,n) { need(typeof v==='string' && new RegExp('^[a-f0-9]{'+n+'}$').test(v)); }
 const CONFIG={network:'bridge',readonly_rootfs:true,privileged:false,pid_mode:'',cgroupns:'private',
   memory_bytes:1073741824,memory_swap:1073741824,pids:128,cap_drop:['ALL'],cap_add:['SETUID','SETGID','KILL'],
-  security:['no-new-privileges'],log_driver:'none',environment:[],mounts:[
+  security:['no-new-privileges'],log_driver:'none',environment:{injected:false,profile:'python-3.14-slim-35caba83-linux-amd64',effective_matches_image:true},mounts:[
     {type:'bind',target:'/source',readonly:true},{type:'volume',target:'/run/hoben',readonly:false}],
   tmpfs:{'/tmp':'rw,noexec,nosuid,size=32m,mode=1777'},entrypoint:['python','-I','/source/scripts/ha_session_guard.py'],mode:'ha-push-nominal',working_dir:'/source',network_disabled:false,stdin:{open:true,once:true,attached:true},limits:{memory_bytes:1073741824,pids:128,useful_ms:300000,process_ms:360000}};
 const WORKER={argv:['/usr/local/bin/python','-I','/source/scripts/ha_push_nominal_worker.py'],uid:65534,gid:65534,cap_eff:0,
@@ -125,4 +125,4 @@ function build(claim,sources){try{return _build(claim,sources);}catch(_){fail();
 function validate(report,sources){try{object(report,ROOT);need(same(report,build(report.claim,sources)));return report;}catch(_){fail();}}
 function encode(report,sources){return canonical(validate(report,sources));}
 function parse(text,sourcesText){try{need(typeof text==='string'&&typeof sourcesText==='string'&&Buffer.byteLength(text,'utf8')<=MAX&&Buffer.byteLength(sourcesText,'utf8')<=MAX);const r=JSON.parse(text),s=JSON.parse(sourcesText);need(canonical(r)===text&&canonical(s)===sourcesText);return validate(r,s);}catch(_){fail();}}
-module.exports={build,validate,encode,parse,budget};
+module.exports={build,validate,encode,parse,budget,canonical};
